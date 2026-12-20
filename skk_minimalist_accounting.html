@@ -1,0 +1,2214 @@
+<!DOCTYPE html>
+<html lang="th" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SKK — ระบบบัญชีรับซื้อลำไยส่วนตัว | Minimalist Accounting</title>
+  <meta name="description" content="ระบบจัดเก็บข้อมูลและบัญชีรับซื้อลำไยส่วนตัวสำหรับธุรกิจ SKK รองรับหลายเกรด AA, A, B, C, D คำนวณอัตโนมัติ เชื่อมต่อ Supabase และ Google Sheets แบบเรียลไทม์" />
+  <meta name="keywords" content="SKK, รับซื้อลำไย, ระบบบัญชีลำไย, คำนวณน้ำหนักลำไย, จัดการบิล, เกษตรกรรม" />
+  <meta name="theme-color" content="#163A2B" />
+
+  <!-- Fonts: Modern Thai Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            forest: {
+              DEFAULT: '#163A2B',
+              dark: '#0F291E',
+              light: '#24523E',
+              muted: '#3D5A4C'
+            },
+            cream: {
+              DEFAULT: '#F5F2EB',
+              soft: '#FAF8F4',
+              border: '#E4DED2'
+            }
+          },
+          fontFamily: {
+            sans: ['"IBM Plex Sans Thai"', '"Noto Sans Thai"', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --color-forest: #163A2B;
+      --color-forest-dark: #0F291E;
+      --color-white: #FFFFFF;
+      --color-cream: #F5F2EB;
+      --color-border: #E4DED2;
+    }
+
+    body {
+      font-family: 'IBM Plex Sans Thai', 'Noto Sans Thai', sans-serif;
+      background-color: var(--color-white);
+      color: var(--color-forest);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle Fade-in Animations */
+    .fade-in {
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity 0.65s ease, transform 0.65s ease;
+    }
+    .fade-in.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Minimal Thin Borders & Focus States */
+    .hairline {
+      border: 1px solid var(--color-border);
+    }
+    .hairline-b {
+      border-bottom: 1px solid var(--color-border);
+    }
+    .hairline-t {
+      border-top: 1px solid var(--color-border);
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--color-forest) !important;
+      box-shadow: 0 0 0 2px rgba(22, 58, 43, 0.12);
+    }
+
+    /* Tabular numbers for accurate accounting */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* FAQ Accordion */
+    .faq-content {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.35s ease, opacity 0.35s ease;
+      opacity: 0;
+    }
+    .faq-item.open .faq-content {
+      max-height: 260px;
+      opacity: 1;
+    }
+    .faq-item.open .faq-icon {
+      transform: rotate(45deg);
+    }
+    .faq-icon {
+      transition: transform 0.25s ease;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #FAF8F4;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(22, 58, 43, 0.25);
+      border-radius: 99px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(22, 58, 43, 0.45);
+    }
+
+    /* Print Styles (PDF / Print Summary & Receipt) */
+    @media print {
+      body * {
+        visibility: hidden !important;
+      }
+      #print-area, #print-area * {
+        visibility: visible !important;
+      }
+      #print-area {
+        position: absolute !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 100% !important;
+        background: #FFFFFF !important;
+        color: #163A2B !important;
+        padding: 16px !important;
+        display: block !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-[120] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Top Navigation -->
+  <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-sm hairline-b no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <button type="button" onclick="switchAppTab('dashboard')" class="flex items-center gap-3 text-left group focus:outline-none shrink-0 whitespace-nowrap">
+        <div class="w-9 h-9 rounded-full bg-forest text-white flex items-center justify-center font-semibold tracking-wider text-sm shrink-0">
+          SKK
+        </div>
+        <div class="leading-tight">
+          <div class="text-base font-semibold tracking-tight text-forest whitespace-nowrap">SKK Longan</div>
+          <div class="text-[11px] text-forest-muted hidden sm:block whitespace-nowrap">บัญชีรับซื้อลำไยส่วนตัว</div>
+        </div>
+      </button>
+
+      <!-- Desktop App Nav -->
+      <nav id="app-nav-links" class="hidden lg:flex items-center gap-1 bg-cream p-1 rounded-full hairline whitespace-nowrap">
+        <button type="button" data-app-tab="dashboard" onclick="switchAppTab('dashboard')" class="app-tab-btn px-4 py-1.5 rounded-full text-sm font-medium transition whitespace-nowrap">ภาพรวม</button>
+        <button type="button" data-app-tab="bills" onclick="switchAppTab('bills')" class="app-tab-btn px-4 py-1.5 rounded-full text-sm font-medium transition whitespace-nowrap">จัดการบิล</button>
+        <button type="button" data-app-tab="sellers" onclick="switchAppTab('sellers')" class="app-tab-btn px-4 py-1.5 rounded-full text-sm font-medium transition whitespace-nowrap">ผู้ขาย</button>
+        <button type="button" data-app-tab="database" onclick="switchAppTab('database')" class="app-tab-btn px-4 py-1.5 rounded-full text-sm font-medium transition whitespace-nowrap">ฐานข้อมูล &amp; ซิงก์</button>
+      </nav>
+
+      <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+        <span id="db-status-pill" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs bg-cream text-forest hairline whitespace-nowrap">
+          <span class="w-1.5 h-1.5 rounded-full bg-forest shrink-0"></span>
+          <span id="db-status-text">IndexedDB พร้อม</span>
+        </span>
+
+        <button id="header-lock-btn" type="button" onclick="openLoginModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs sm:text-sm hairline hover:bg-cream transition whitespace-nowrap" title="ล็อก/เข้าสู่ระบบเจ้าของ">
+          <i data-lucide="lock" class="w-4 h-4 shrink-0"></i>
+          <span class="hidden sm:inline" id="header-auth-label">เจ้าของ</span>
+        </button>
+
+        <button id="header-cta-btn" type="button" onclick="switchAppTab('bills'); resetBillForm();" class="inline-flex items-center gap-2 bg-forest hover:bg-forest-dark text-white px-4 sm:px-5 py-2 rounded-full text-sm font-medium transition whitespace-nowrap">
+          <i data-lucide="plus" class="w-4 h-4 shrink-0"></i>
+          <span>สร้างบิลใหม่</span>
+        </button>
+
+        <button id="mobile-menu-btn" type="button" onclick="toggleMobileMenu()" class="lg:hidden p-2 rounded-lg hairline hover:bg-cream transition" aria-label="เปิดเมนู">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Menu -->
+    <div id="mobile-menu" class="hidden lg:hidden bg-white hairline-t px-4 py-4 space-y-2">
+      <div id="mobile-app-links" class="flex flex-col space-y-2 text-sm">
+        <button type="button" onclick="switchAppTab('dashboard'); toggleMobileMenu()" class="text-left py-2 px-3 rounded-lg hover:bg-cream">ภาพรวม (Dashboard)</button>
+        <button type="button" onclick="switchAppTab('bills'); toggleMobileMenu()" class="text-left py-2 px-3 rounded-lg hover:bg-cream">จัดการบิล &amp; คำนวณ</button>
+        <button type="button" onclick="switchAppTab('sellers'); toggleMobileMenu()" class="text-left py-2 px-3 rounded-lg hover:bg-cream">ข้อมูลผู้ขาย</button>
+        <button type="button" onclick="switchAppTab('database'); toggleMobileMenu()" class="text-left py-2 px-3 rounded-lg hover:bg-cream">ฐานข้อมูล สำรอง &amp; ซิงก์</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       VIEW 2: FULL ACCOUNTING APPLICATION
+       ========================================================= -->
+  <main id="view-app" class="flex-1 bg-cream-soft">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+      <!-- App Subheader (mobile tab bar) -->
+      <div class="flex lg:hidden items-center gap-2 overflow-x-auto pb-1 no-print">
+        <button type="button" data-app-tab="dashboard" onclick="switchAppTab('dashboard')" class="app-tab-btn shrink-0 px-4 py-2 rounded-full text-xs font-medium hairline">ภาพรวม</button>
+        <button type="button" data-app-tab="bills" onclick="switchAppTab('bills')" class="app-tab-btn shrink-0 px-4 py-2 rounded-full text-xs font-medium hairline">จัดการบิล</button>
+        <button type="button" data-app-tab="sellers" onclick="switchAppTab('sellers')" class="app-tab-btn shrink-0 px-4 py-2 rounded-full text-xs font-medium hairline">ผู้ขาย</button>
+        <button type="button" data-app-tab="database" onclick="switchAppTab('database')" class="app-tab-btn shrink-0 px-4 py-2 rounded-full text-xs font-medium hairline">ฐานข้อมูล</button>
+      </div>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section id="tab-dashboard" class="space-y-6">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-widest text-forest-muted">ภาพรวมธุรกิจ SKK</p>
+            <h1 class="text-2xl sm:text-3xl font-semibold text-forest mt-1">สรุปยอดการรับซื้อลำไย</h1>
+          </div>
+          <!-- Date range filter -->
+          <div class="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl hairline">
+            <input id="dash-start" type="date" onchange="renderDashboard()" class="px-3 py-1.5 rounded-lg text-xs hairline bg-cream-soft" aria-label="วันที่เริ่มต้น" />
+            <span class="text-xs text-forest-muted">ถึง</span>
+            <input id="dash-end" type="date" onchange="renderDashboard()" class="px-3 py-1.5 rounded-lg text-xs hairline bg-cream-soft" aria-label="วันที่สิ้นสุด" />
+            <div class="flex items-center gap-1 pl-1">
+              <button type="button" onclick="setDashPreset('all')" class="px-2.5 py-1.5 rounded-lg text-xs hover:bg-cream transition">ทั้งหมด</button>
+              <button type="button" onclick="setDashPreset('today')" class="px-2.5 py-1.5 rounded-lg text-xs hover:bg-cream transition">วันนี้</button>
+              <button type="button" onclick="setDashPreset('month')" class="px-2.5 py-1.5 rounded-lg text-xs hover:bg-cream transition">เดือนนี้</button>
+              <button type="button" onclick="setDashPreset('year')" class="px-2.5 py-1.5 rounded-lg text-xs hover:bg-cream transition">ปีนี้</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white rounded-2xl p-5 sm:p-6 hairline">
+            <div class="flex items-center justify-between text-forest-muted text-xs mb-3">
+              <span>จำนวนบิลทั้งหมด</span>
+              <i data-lucide="receipt" class="w-4 h-4"></i>
+            </div>
+            <div id="kpi-bills" class="text-2xl sm:text-3xl font-semibold tabular-nums text-forest">0</div>
+            <div class="text-[11px] text-forest-muted mt-1">รายการบิลในช่วงที่เลือก</div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-5 sm:p-6 hairline">
+            <div class="flex items-center justify-between text-forest-muted text-xs mb-3">
+              <span>จำนวนตะกร้าทั้งหมด</span>
+              <i data-lucide="shopping-basket" class="w-4 h-4"></i>
+            </div>
+            <div id="kpi-baskets" class="text-2xl sm:text-3xl font-semibold tabular-nums text-forest">0</div>
+            <div class="text-[11px] text-forest-muted mt-1">ตะกร้ารวมทุกเกรด</div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-5 sm:p-6 hairline">
+            <div class="flex items-center justify-between text-forest-muted text-xs mb-3">
+              <span>น้ำหนักรวมทั้งหมด</span>
+              <i data-lucide="scale" class="w-4 h-4"></i>
+            </div>
+            <div id="kpi-weight" class="text-2xl sm:text-3xl font-semibold tabular-nums text-forest">0.00</div>
+            <div class="text-[11px] text-forest-muted mt-1">กิโลกรัม (รวมเศษแล้ว)</div>
+          </div>
+
+          <div class="bg-forest text-white rounded-2xl p-5 sm:p-6">
+            <div class="flex items-center justify-between text-white/75 text-xs mb-3">
+              <span>ยอดเงินรับซื้อรวม</span>
+              <i data-lucide="wallet" class="w-4 h-4"></i>
+            </div>
+            <div id="kpi-amount" class="text-2xl sm:text-3xl font-semibold tabular-nums">฿0.00</div>
+            <div class="text-[11px] text-white/75 mt-1">บาท</div>
+          </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-5 bg-white rounded-2xl p-6 hairline">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h2 class="text-base font-semibold text-forest">เปรียบเทียบตามเกรด</h2>
+                <p class="text-xs text-forest-muted">น้ำหนัก (กก.) แยกตาม AA, A, B, C, D</p>
+              </div>
+            </div>
+            <div class="relative h-72">
+              <canvas id="grade-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 bg-white rounded-2xl p-6 hairline">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 class="text-base font-semibold text-forest">แนวโน้มการรับซื้อ</h2>
+                <p class="text-xs text-forest-muted">ยอดเงินรับซื้อรวมแยกตามช่วงเวลา</p>
+              </div>
+              <div class="inline-flex bg-cream p-1 rounded-full hairline text-xs">
+                <button type="button" data-period="daily" onclick="setDashPeriod('daily')" class="period-btn px-3 py-1 rounded-full font-medium transition">รายวัน</button>
+                <button type="button" data-period="monthly" onclick="setDashPeriod('monthly')" class="period-btn px-3 py-1 rounded-full font-medium transition">รายเดือน</button>
+                <button type="button" data-period="yearly" onclick="setDashPeriod('yearly')" class="period-btn px-3 py-1 rounded-full font-medium transition">รายปี</button>
+              </div>
+            </div>
+            <div class="relative h-72">
+              <canvas id="trend-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Grade Summary Table & Quick Action -->
+        <div class="bg-white rounded-2xl p-6 hairline">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 class="text-base font-semibold text-forest">สรุปน้ำหนักและยอดเงินแยกตามเกรด</h2>
+            <button type="button" onclick="switchAppTab('bills'); resetBillForm();" class="inline-flex items-center gap-1.5 bg-forest hover:bg-forest-dark text-white px-4 py-2 rounded-full text-xs font-medium transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>สร้างบิลรับซื้อใหม่</span>
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="hairline-b text-xs text-forest-muted uppercase">
+                  <th class="py-3 px-3 font-medium">เกรด</th>
+                  <th class="py-3 px-3 font-medium text-right">จำนวนตะกร้า</th>
+                  <th class="py-3 px-3 font-medium text-right">น้ำหนักรวม (กก.)</th>
+                  <th class="py-3 px-3 font-medium text-right">ราคาเฉลี่ย (บาท/กก.)</th>
+                  <th class="py-3 px-3 font-medium text-right">ยอดซื้อรวม (บาท)</th>
+                </tr>
+              </thead>
+              <tbody id="dash-grade-tbody" class="divide-y divide-cream-border tabular-nums"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: BILL MANAGEMENT & CALCULATOR -->
+      <section id="tab-bills" class="hidden space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-widest text-forest-muted">ระบบจัดการบิล &amp; คำนวณอัตโนมัติ</p>
+            <h1 id="bill-form-heading" class="text-2xl font-semibold text-forest mt-1">สร้างบิลรับซื้อลำไยใหม่</h1>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="exportBillsCSV()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-white hairline hover:bg-cream transition">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+              <span>ส่งออก Excel (CSV)</span>
+            </button>
+            <button type="button" onclick="printSummaryReport()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-white hairline hover:bg-cream transition">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+              <span>พิมพ์สรุป / PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- BILL ENTRY / EDIT FORM -->
+        <form id="bill-form" onsubmit="saveBill(event)" class="bg-white rounded-2xl p-5 sm:p-7 hairline space-y-6">
+          <input type="hidden" id="editing-bill-id" value="" />
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-4 hairline-b">
+            <div class="flex items-center gap-3">
+              <span id="form-mode-badge" class="px-3 py-1 rounded-full text-xs font-medium bg-cream text-forest hairline">บิลใหม่</span>
+              <span class="text-sm text-forest-muted">เลขที่บิล: <strong id="bill-no-display" class="text-forest tabular-nums">SKK-...</strong></span>
+            </div>
+            <button type="button" id="cancel-edit-btn" onclick="resetBillForm()" class="hidden text-xs text-forest-muted hover:text-forest underline">
+              ยกเลิกการแก้ไข (สร้างบิลใหม่)
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div>
+              <label class="block text-xs font-medium text-forest mb-1.5">วันที่รับซื้อ *</label>
+              <input id="bill-date" type="date" required onchange="onBillDateChange()" class="w-full px-3.5 py-2.5 rounded-xl hairline text-sm bg-white" />
+            </div>
+            <div class="lg:col-span-2">
+              <label class="block text-xs font-medium text-forest mb-1.5">ชื่อผู้ขาย / เจ้าของสวน *</label>
+              <input id="bill-seller" type="text" required list="seller-datalist" oninput="onSellerNameInput()" placeholder="เลือกหรือพิมพ์ชื่อผู้ขาย" class="w-full px-3.5 py-2.5 rounded-xl hairline text-sm bg-white" />
+              <datalist id="seller-datalist"></datalist>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-forest mb-1.5">เบอร์โทรศัพท์ (ไม่บังคับ)</label>
+              <input id="bill-phone" type="tel" placeholder="เช่น 081-234-5678" class="w-full px-3.5 py-2.5 rounded-xl hairline text-sm bg-white" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-forest mb-1.5">สถานะการชำระเงิน *</label>
+              <select id="bill-status" class="w-full px-3.5 py-2.5 rounded-xl hairline text-sm bg-white">
+                <option value="ชำระแล้ว">ชำระแล้ว</option>
+                <option value="รอชำระ">รอชำระ</option>
+                <option value="จ่ายบางส่วน">จ่ายบางส่วน</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- GRADE DETAIL TABLE -->
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-forest">รายละเอียดเกรดลำไยในบิล</h2>
+              <button type="button" onclick="addGradeRow()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-cream hover:bg-cream-border/60 text-forest hairline transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>เพิ่มรายการเกรด</span>
+              </button>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl hairline">
+              <table class="w-full text-sm text-left min-w-[780px]">
+                <thead class="bg-cream text-xs text-forest-muted">
+                  <tr>
+                    <th class="py-3 px-3 font-medium w-28">เกรด</th>
+                    <th class="py-3 px-3 font-medium w-28">จำนวนตะกร้า</th>
+                    <th class="py-3 px-3 font-medium w-32">น้ำหนักมาตรฐาน (กก./ตะกร้า)</th>
+                    <th class="py-3 px-3 font-medium w-28">น้ำหนักเศษ (+กก.)</th>
+                    <th class="py-3 px-3 font-medium text-right w-32">น้ำหนักรวม (กก.)</th>
+                    <th class="py-3 px-3 font-medium w-32">ราคา/กก. (บาท)</th>
+                    <th class="py-3 px-3 font-medium text-right w-36">ยอดเงิน (บาท)</th>
+                    <th class="py-3 px-3 font-medium text-center w-14">ลบ</th>
+                  </tr>
+                </thead>
+                <tbody id="grade-rows-tbody" class="divide-y divide-cream-border bg-white"></tbody>
+              </table>
+            </div>
+            <p class="text-[11px] text-forest-muted">สูตรคำนวณ: น้ำหนักรวม = (จำนวนตะกร้า × น้ำหนักมาตรฐาน) + น้ำหนักเศษ &nbsp;|&nbsp; ยอดเงิน = น้ำหนักรวม × ราคาต่อกิโลกรัม (รองรับทศนิยม และไม่อนุญาตค่าติดลบ)</p>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end pt-3 hairline-t">
+            <div class="lg:col-span-6">
+              <label class="block text-xs font-medium text-forest mb-1.5">หมายเหตุ</label>
+              <input id="bill-note" type="text" placeholder="รายละเอียดเพิ่มเติม เช่น เก็บสดเช้า, หักมัดจำ..." class="w-full px-3.5 py-2.5 rounded-xl hairline text-sm bg-white" />
+            </div>
+            <div class="lg:col-span-6 flex flex-wrap items-center justify-between lg:justify-end gap-6">
+              <div class="text-right">
+                <div class="text-[11px] text-forest-muted">ตะกร้ารวม</div>
+                <div id="form-total-baskets" class="text-lg font-semibold tabular-nums text-forest">0</div>
+              </div>
+              <div class="text-right">
+                <div class="text-[11px] text-forest-muted">น้ำหนักรวมทั้งบิล</div>
+                <div id="form-total-weight" class="text-lg font-semibold tabular-nums text-forest">0.00 กก.</div>
+              </div>
+              <div class="text-right">
+                <div class="text-[11px] text-forest-muted">ยอดเงินรวมทั้งบิล</div>
+                <div id="form-total-amount" class="text-2xl font-semibold tabular-nums text-forest">฿0.00</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="bill-validation-msg" class="hidden text-xs text-forest bg-cream hairline px-4 py-2.5 rounded-xl"></div>
+
+          <div class="flex flex-wrap items-center justify-end gap-3">
+            <button type="button" onclick="resetBillForm()" class="px-5 py-2.5 rounded-full text-sm hairline hover:bg-cream transition">ล้างข้อมูล</button>
+            <button id="save-bill-btn" type="submit" class="inline-flex items-center gap-2 bg-forest hover:bg-forest-dark text-white px-7 py-2.5 rounded-full text-sm font-medium transition disabled:opacity-50">
+              <i data-lucide="save" class="w-4 h-4"></i>
+              <span id="save-bill-btn-text">บันทึกบิลรับซื้อ</span>
+            </button>
+          </div>
+        </form>
+
+        <!-- SEARCH & BILL HISTORY LIST -->
+        <div class="bg-white rounded-2xl p-5 sm:p-6 hairline space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 class="text-base font-semibold text-forest">รายการบิลย้อนหลัง &amp; ค้นหา</h2>
+            <span id="bills-count-label" class="text-xs text-forest-muted">พบ 0 รายการ</span>
+          </div>
+
+          <!-- Filters -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-cream-soft p-3.5 rounded-xl hairline">
+            <input id="filter-search" type="text" oninput="renderBillsList()" placeholder="ค้นหาเลขที่บิล / ชื่อผู้ขาย" class="lg:col-span-2 px-3 py-2 rounded-lg text-xs hairline bg-white" />
+            <input id="filter-date-from" type="date" onchange="renderBillsList()" class="px-3 py-2 rounded-lg text-xs hairline bg-white" title="ตั้งแต่วันที่" />
+            <input id="filter-date-to" type="date" onchange="renderBillsList()" class="px-3 py-2 rounded-lg text-xs hairline bg-white" title="ถึงวันที่" />
+            <select id="filter-grade" onchange="renderBillsList()" class="px-3 py-2 rounded-lg text-xs hairline bg-white">
+              <option value="">ทุกเกรด</option>
+              <option value="AA">เกรด AA</option>
+              <option value="A">เกรด A</option>
+              <option value="B">เกรด B</option>
+              <option value="C">เกรด C</option>
+              <option value="D">เกรด D</option>
+            </select>
+            <select id="filter-status" onchange="renderBillsList()" class="px-3 py-2 rounded-lg text-xs hairline bg-white">
+              <option value="">ทุกสถานะ</option>
+              <option value="ชำระแล้ว">ชำระแล้ว</option>
+              <option value="รอชำระ">รอชำระ</option>
+              <option value="จ่ายบางส่วน">จ่ายบางส่วน</option>
+            </select>
+            <div class="lg:col-span-3 flex items-center gap-2">
+              <span class="text-xs text-forest-muted shrink-0">ช่วงยอดเงินบิล (บาท):</span>
+              <input id="filter-price-min" type="number" min="0" step="any" oninput="renderBillsList()" placeholder="ต่ำสุด" class="w-full px-3 py-1.5 rounded-lg text-xs hairline bg-white" />
+              <span class="text-xs text-forest-muted">-</span>
+              <input id="filter-price-max" type="number" min="0" step="any" oninput="renderBillsList()" placeholder="สูงสุด" class="w-full px-3 py-1.5 rounded-lg text-xs hairline bg-white" />
+            </div>
+            <div class="lg:col-span-3 flex justify-end">
+              <button type="button" onclick="clearBillFilters()" class="text-xs text-forest-muted hover:text-forest underline px-2 py-1">ล้างตัวกรองทั้งหมด</button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left min-w-[820px]">
+              <thead>
+                <tr class="hairline-b text-xs text-forest-muted">
+                  <th class="py-3 px-3 font-medium">เลขที่บิล</th>
+                  <th class="py-3 px-3 font-medium">วันที่</th>
+                  <th class="py-3 px-3 font-medium">ชื่อผู้ขาย</th>
+                  <th class="py-3 px-3 font-medium">เกรดในบิล</th>
+                  <th class="py-3 px-3 font-medium text-right">ตะกร้า</th>
+                  <th class="py-3 px-3 font-medium text-right">น้ำหนักรวม (กก.)</th>
+                  <th class="py-3 px-3 font-medium text-right">ยอดเงินรวม (บาท)</th>
+                  <th class="py-3 px-3 font-medium">สถานะ</th>
+                  <th class="py-3 px-3 font-medium text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="bills-list-tbody" class="divide-y divide-cream-border tabular-nums"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SELLERS -->
+      <section id="tab-sellers" class="hidden space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-widest text-forest-muted">ระบบจัดการผู้ขาย / เจ้าของสวน</p>
+            <h1 class="text-2xl font-semibold text-forest mt-1">รายชื่อผู้ขายและยอดซื้อสะสม</h1>
+          </div>
+          <button type="button" onclick="openSellerModal()" class="inline-flex items-center gap-1.5 bg-forest hover:bg-forest-dark text-white px-5 py-2.5 rounded-full text-sm font-medium transition">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            <span>เพิ่มผู้ขายใหม่</span>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 sm:p-6 hairline space-y-4">
+          <div class="max-w-md">
+            <input id="seller-search" type="text" oninput="renderSellersList()" placeholder="ค้นหาชื่อผู้ขายหรือเบอร์โทรศัพท์..." class="w-full px-4 py-2.5 rounded-xl hairline text-sm bg-cream-soft" />
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left min-w-[740px]">
+              <thead>
+                <tr class="hairline-b text-xs text-forest-muted">
+                  <th class="py-3 px-3 font-medium">ชื่อผู้ขาย / เจ้าของสวน</th>
+                  <th class="py-3 px-3 font-medium">เบอร์โทรศัพท์</th>
+                  <th class="py-3 px-3 font-medium">ที่อยู่ / สวน</th>
+                  <th class="py-3 px-3 font-medium text-right">จำนวนบิล</th>
+                  <th class="py-3 px-3 font-medium text-right">น้ำหนักสะสม (กก.)</th>
+                  <th class="py-3 px-3 font-medium text-right">ยอดซื้อสะสม (บาท)</th>
+                  <th class="py-3 px-3 font-medium text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="sellers-list-tbody" class="divide-y divide-cream-border tabular-nums"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: DATABASE, BACKUP & SYNC -->
+      <section id="tab-database" class="hidden space-y-6">
+        <div>
+          <p class="text-xs font-medium uppercase tracking-widest text-forest-muted">ความปลอดภัยและฐานข้อมูล</p>
+          <h1 class="text-2xl font-semibold text-forest mt-1">การเชื่อมต่อฐานข้อมูล สำรองข้อมูล และซิงก์เรียลไทม์</h1>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Supabase Connection -->
+          <div class="bg-white rounded-2xl p-6 hairline space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold text-forest flex items-center gap-2">
+                  <i data-lucide="database" class="w-4 h-4"></i>
+                  เชื่อมต่อฐานข้อมูล Supabase
+                </h2>
+                <p class="text-xs text-forest-muted mt-1">ใช้เก็บข้อมูลถาวรบนคลาวด์ผ่าน Supabase REST API</p>
+              </div>
+              <span id="supa-status-badge" class="px-2.5 py-1 rounded-full text-[11px] bg-cream hairline text-forest">ยังไม่เชื่อมต่อ</span>
+            </div>
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-medium text-forest mb-1">Supabase Project URL</label>
+                <input id="supa-url" type="url" placeholder="https://xxxx.supabase.co" class="w-full px-3.5 py-2 rounded-xl hairline text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-forest mb-1">Supabase Anon Public Key</label>
+                <input id="supa-key" type="password" placeholder="eyJhbGciOi..." class="w-full px-3.5 py-2 rounded-xl hairline text-xs bg-white" />
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button type="button" onclick="saveSupabaseConfig()" class="px-4 py-2 rounded-full text-xs font-medium bg-forest text-white hover:bg-forest-dark transition">บันทึกการตั้งค่า</button>
+                <button type="button" onclick="syncToSupabase()" class="px-4 py-2 rounded-full text-xs font-medium bg-white hairline hover:bg-cream transition">ซิงก์ข้อมูลขึ้น Supabase</button>
+                <button type="button" onclick="copyText('sql-schema-code')" class="px-4 py-2 rounded-full text-xs font-medium bg-cream hairline hover:bg-cream-border/60 transition">คัดลอก SQL Schema</button>
+              </div>
+            </div>
+            <details class="text-xs text-forest-muted">
+              <summary class="cursor-pointer font-medium text-forest">ดูโค้ด SQL สำหรับสร้างตารางใน Supabase</summary>
+              <pre id="sql-schema-code" class="mt-2 p-3 rounded-xl bg-cream-soft hairline overflow-x-auto text-[11px] text-forest">CREATE TABLE IF NOT EXISTS skk_bills (
+  id TEXT PRIMARY KEY,
+  bill_no TEXT UNIQUE NOT NULL,
+  bill_date DATE NOT NULL,
+  seller_name TEXT NOT NULL,
+  phone TEXT,
+  status TEXT NOT NULL,
+  note TEXT,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  total_baskets NUMERIC DEFAULT 0,
+  total_weight NUMERIC DEFAULT 0,
+  total_amount NUMERIC DEFAULT 0,
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS skk_sellers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT,
+  address TEXT,
+  updated_at TIMESTAMPTZ DEFAULT now()
+);</pre>
+            </details>
+          </div>
+
+          <!-- Google Sheets Realtime Sync -->
+          <div class="bg-white rounded-2xl p-6 hairline space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold text-forest flex items-center gap-2">
+                  <i data-lucide="sheet" class="w-4 h-4"></i>
+                  ซิงก์ Google Sheets แบบ Real-time
+                </h2>
+                <p class="text-xs text-forest-muted mt-1">ส่งข้อมูลบิลเข้า Google ชีตอัตโนมัติผ่าน Apps Script Web App</p>
+              </div>
+              <span id="gsheet-status-badge" class="px-2.5 py-1 rounded-full text-[11px] bg-cream hairline text-forest">ยังไม่ตั้งค่า</span>
+            </div>
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-medium text-forest mb-1">Google Apps Script Web App URL</label>
+                <input id="gsheet-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2 rounded-xl hairline text-xs bg-white" />
+              </div>
+              <label class="flex items-center gap-2 text-xs text-forest cursor-pointer">
+                <input id="gsheet-autosync" type="checkbox" class="rounded accent-forest" />
+                <span>เปิดส่งข้อมูลอัตโนมัติทุกครั้งที่บันทึก แก้ไข หรือลบบิล</span>
+              </label>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button type="button" onclick="saveGSheetConfig()" class="px-4 py-2 rounded-full text-xs font-medium bg-forest text-white hover:bg-forest-dark transition">บันทึกการตั้งค่า</button>
+                <button type="button" onclick="syncAllToGSheet()" class="px-4 py-2 rounded-full text-xs font-medium bg-white hairline hover:bg-cream transition">ส่งข้อมูลทั้งหมดเข้าชีต</button>
+                <button type="button" onclick="copyText('gsheet-script-code')" class="px-4 py-2 rounded-full text-xs font-medium bg-cream hairline hover:bg-cream-border/60 transition">คัดลอกโค้ด Apps Script</button>
+              </div>
+            </div>
+            <details class="text-xs text-forest-muted">
+              <summary class="cursor-pointer font-medium text-forest">ดูโค้ด Google Apps Script (doPost)</summary>
+              <pre id="gsheet-script-code" class="mt-2 p-3 rounded-xl bg-cream-soft hairline overflow-x-auto text-[11px] text-forest">function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var data = JSON.parse(e.postData.contents);
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['Action','Bill No','Date','Seller','Phone','Status','Total Baskets','Total Weight (kg)','Total Amount','Items JSON','Note','Updated At']);
+  }
+  sheet.appendRow([
+    data.action || 'upsert', data.billNo, data.date, data.sellerName,
+    data.phone || '', data.status, data.totalBaskets, data.totalWeight,
+    data.totalAmount, JSON.stringify(data.items || []), data.note || '', new Date()
+  ]);
+  return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}</pre>
+            </details>
+          </div>
+
+          <!-- Owner Password -->
+          <div class="bg-white rounded-2xl p-6 hairline space-y-4">
+            <h2 class="text-base font-semibold text-forest flex items-center gap-2">
+              <i data-lucide="shield" class="w-4 h-4"></i>
+              รหัสผ่านบัญชีเจ้าของ (Owner Security)
+            </h2>
+            <p class="text-xs text-forest-muted">จัดเก็บแบบ SHA-256 Hash ภายใน IndexedDB (ค่าเริ่มต้น: <strong class="text-forest">skk2026</strong>)</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input id="new-owner-pass" type="password" placeholder="รหัสผ่านใหม่ (อย่างน้อย 4 ตัว)" class="px-3.5 py-2 rounded-xl hairline text-xs bg-white" />
+              <input id="confirm-owner-pass" type="password" placeholder="ยืนยันรหัสผ่านใหม่" class="px-3.5 py-2 rounded-xl hairline text-xs bg-white" />
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="changeOwnerPassword()" class="px-4 py-2 rounded-full text-xs font-medium bg-forest text-white hover:bg-forest-dark transition">เปลี่ยนรหัสผ่าน</button>
+              <button type="button" onclick="lockOwnerSession()" class="px-4 py-2 rounded-full text-xs font-medium bg-white hairline hover:bg-cream transition">ล็อกหน้าจอระบบทันที</button>
+            </div>
+          </div>
+
+          <!-- Backup & Restore -->
+          <div class="bg-white rounded-2xl p-6 hairline space-y-4">
+            <h2 class="text-base font-semibold text-forest flex items-center gap-2">
+              <i data-lucide="history" class="w-4 h-4"></i>
+              สำรองและกู้คืนข้อมูล (JSON Backup)
+            </h2>
+            <p class="text-xs text-forest-muted">ดาวน์โหลดข้อมูลทั้งหมดเก็บเป็นไฟล์สำรอง หรือนำเข้าข้อมูลกลับคืนได้ตลอดเวลา</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="downloadBackupJSON()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-forest text-white hover:bg-forest-dark transition">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>ดาวน์โหลดไฟล์สำรอง JSON</span>
+              </button>
+              <label class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-white hairline hover:bg-cream cursor-pointer transition">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>กู้คืนจากไฟล์ JSON</span>
+                <input type="file" accept="application/json,.json" onchange="importBackupJSON(event)" class="hidden" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Auto Snapshots History -->
+        <div class="bg-white rounded-2xl p-6 hairline space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-semibold text-forest">จุดสำรองข้อมูลอัตโนมัติ (ก่อนการแก้ไข/ลบสำคัญ)</h2>
+              <p class="text-xs text-forest-muted">ระบบสร้าง Snapshot เก็บไว้ให้อัตโนมัติสูงสุด 15 รายการล่าสุด</p>
+            </div>
+            <button type="button" onclick="createManualSnapshot()" class="px-4 py-2 rounded-full text-xs font-medium bg-cream hairline hover:bg-cream-border/60 transition">+ สร้างจุดสำรองตอนนี้</button>
+          </div>
+          <div id="snapshots-list" class="divide-y divide-cream-border text-sm"></div>
+        </div>
+      </section>
+    </div>
+    <footer class="bg-white hairline-t py-6 mt-10 no-print">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-forest-muted">
+        <div>© 2026 ระบบจัดเก็บข้อมูลบัญชีรับซื้อลำไย SKK</div>
+        <div>ฐานข้อมูลถาวร IndexedDB • รองรับเชื่อมต่อ Supabase &amp; Google Sheets</div>
+      </div>
+    </footer>
+  </main>
+
+  <!-- =========================================================
+       MODALS
+       ========================================================= -->
+
+  <!-- Bill Detail / Receipt Modal -->
+  <div id="bill-detail-modal" class="hidden fixed inset-0 z-[90] bg-forest/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 hairline space-y-5">
+      <div class="flex items-start justify-between gap-4 pb-4 hairline-b">
+        <div>
+          <p class="text-xs uppercase tracking-widest text-forest-muted">ใบสรุปรายการรับซื้อลำไย SKK</p>
+          <h3 id="detail-bill-no" class="text-xl font-semibold text-forest mt-1 tabular-nums">SKK-</h3>
+        </div>
+        <button type="button" onclick="closeModal('bill-detail-modal')" class="p-1.5 rounded-lg hover:bg-cream"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="detail-bill-body" class="space-y-4 text-sm"></div>
+      <div class="flex flex-wrap justify-end gap-2 pt-4 hairline-t">
+        <button type="button" onclick="closeModal('bill-detail-modal')" class="px-4 py-2 rounded-full text-xs hairline hover:bg-cream">ปิด</button>
+        <button type="button" id="detail-edit-btn" class="px-4 py-2 rounded-full text-xs bg-cream hairline hover:bg-cream-border/60 font-medium">แก้ไขบิลนี้</button>
+        <button type="button" id="detail-print-btn" class="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs bg-forest text-white hover:bg-forest-dark font-medium">
+          <i data-lucide="printer" class="w-3.5 h-3.5"></i> พิมพ์ใบเสร็จ / PDF
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Seller Form Modal -->
+  <div id="seller-modal" class="hidden fixed inset-0 z-[90] bg-forest/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <form onsubmit="saveSeller(event)" class="bg-white rounded-2xl max-w-md w-full p-6 hairline space-y-4">
+      <div class="flex items-center justify-between pb-3 hairline-b">
+        <h3 id="seller-modal-title" class="text-lg font-semibold text-forest">เพิ่มผู้ขายใหม่</h3>
+        <button type="button" onclick="closeModal('seller-modal')" class="p-1.5 rounded-lg hover:bg-cream"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <input type="hidden" id="seller-id-input" />
+      <div>
+        <label class="block text-xs font-medium text-forest mb-1">ชื่อผู้ขาย / เจ้าของสวน *</label>
+        <input id="seller-name-input" type="text" required class="w-full px-3.5 py-2.5 rounded-xl hairline text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-forest mb-1">เบอร์โทรศัพท์</label>
+        <input id="seller-phone-input" type="tel" class="w-full px-3.5 py-2.5 rounded-xl hairline text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-forest mb-1">ที่อยู่ / ชื่อสวน</label>
+        <input id="seller-address-input" type="text" class="w-full px-3.5 py-2.5 rounded-xl hairline text-sm" />
+      </div>
+      <div class="flex justify-end gap-2 pt-3">
+        <button type="button" onclick="closeModal('seller-modal')" class="px-4 py-2 rounded-full text-xs hairline hover:bg-cream">ยกเลิก</button>
+        <button type="submit" class="px-5 py-2 rounded-full text-xs bg-forest text-white hover:bg-forest-dark font-medium">บันทึกข้อมูลผู้ขาย</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Seller History Modal -->
+  <div id="seller-history-modal" class="hidden fixed inset-0 z-[90] bg-forest/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[85vh] overflow-y-auto p-6 hairline space-y-4">
+      <div class="flex items-start justify-between pb-3 hairline-b">
+        <div>
+          <p class="text-xs text-forest-muted">ประวัติการขายย้อนหลัง</p>
+          <h3 id="history-seller-name" class="text-lg font-semibold text-forest"></h3>
+        </div>
+        <button type="button" onclick="closeModal('seller-history-modal')" class="p-1.5 rounded-lg hover:bg-cream"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="history-seller-summary" class="grid grid-cols-3 gap-3 text-center"></div>
+      <div id="history-seller-list" class="overflow-x-auto"></div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-[100] bg-forest/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 hairline space-y-4 text-center">
+      <div class="w-11 h-11 rounded-full bg-cream mx-auto flex items-center justify-center text-forest">
+        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h3 id="confirm-title" class="text-base font-semibold text-forest">ยืนยันการลบข้อมูล</h3>
+        <p id="confirm-message" class="text-xs text-forest-muted mt-1 leading-relaxed"></p>
+      </div>
+      <div class="flex justify-center gap-2 pt-2">
+        <button type="button" onclick="closeModal('confirm-modal')" class="px-5 py-2 rounded-full text-xs hairline hover:bg-cream">ยกเลิก</button>
+        <button type="button" id="confirm-ok-btn" class="px-5 py-2 rounded-full text-xs bg-forest text-white hover:bg-forest-dark font-medium">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Owner Login Modal -->
+  <div id="login-modal" class="hidden fixed inset-0 z-[110] bg-forest/55 backdrop-blur-sm flex items-center justify-center p-4">
+    <form onsubmit="submitOwnerLogin(event)" class="bg-white rounded-2xl max-w-sm w-full p-7 hairline space-y-5">
+      <div class="text-center space-y-2">
+        <div class="w-12 h-12 rounded-full bg-forest text-white mx-auto flex items-center justify-center font-semibold tracking-wider text-sm">SKK</div>
+        <h3 class="text-lg font-semibold text-forest">เข้าสู่ระบบบัญชีเจ้าของ</h3>
+        <p class="text-xs text-forest-muted">กรอกรหัสผ่านเพื่อเข้าถึงและแก้ไขข้อมูลบัญชีรับซื้อลำไย</p>
+      </div>
+      <div>
+        <input id="login-password-input" type="password" required placeholder="กรอกรหัสผ่านเจ้าของ" class="w-full px-4 py-3 rounded-xl hairline text-sm text-center" />
+        <p id="login-error-msg" class="hidden text-xs text-forest mt-2 text-center bg-cream rounded-lg py-1.5 hairline">รหัสผ่านไม่ถูกต้อง กรุณาลองอีกครั้ง</p>
+        <p class="text-[11px] text-forest-muted text-center mt-2">รหัสผ่านเริ่มต้นสำหรับทดสอบ: <strong class="text-forest">skk2026</strong></p>
+      </div>
+      <button type="submit" class="w-full py-3 rounded-full bg-forest hover:bg-forest-dark text-white text-sm font-medium transition">เข้าสู่ระบบ</button>
+      <button type="button" onclick="closeModal('login-modal')" class="w-full py-2 text-xs text-forest-muted hover:text-forest">ปิดหน้าต่างนี้</button>
+    </form>
+  </div>
+
+  <!-- Hidden Print Area -->
+  <div id="print-area" class="hidden"></div>
+
+  <!-- =========================================================
+       JAVASCRIPT: IndexedDB + Accounting Engine + Sync + Charts
+       ========================================================= -->
+  <script>
+    const DB_NAME = 'skk_longan_db';
+    const DB_VERSION = 1;
+    const GRADES = ['AA', 'A', 'B', 'C', 'D'];
+    const DEFAULT_STD_WEIGHT = 27;
+
+    let idb = null;
+    let useMemoryFallback = false;
+
+    let state = {
+      bills: [],
+      sellers: [],
+      backups: [],
+      messages: [],
+      settings: {
+        ownerHash: '',
+        supabaseUrl: '',
+        supabaseKey: '',
+        gsheetUrl: '',
+        gsheetAutoSync: false
+      },
+      isAuthenticated: true, // Start unlocked in preview so user can test immediately; Owner Lock works anytime
+      dashPeriod: 'daily',
+      saving: false
+    };
+
+    let gradeChartInstance = null;
+    let trendChartInstance = null;
+
+    // ---------- Helpers ----------
+    function fmtMoney(n) {
+      const val = Number(n) || 0;
+      return '฿' + val.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fmtNum(n, dec = 2) {
+      const val = Number(n) || 0;
+      return val.toLocaleString('th-TH', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    }
+    function fmtInt(n) {
+      return Math.round(Number(n) || 0).toLocaleString('th-TH');
+    }
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+    function todayISO() {
+      const d = new Date();
+      return d.toISOString().split('T')[0];
+    }
+    function genId(prefix = 'id') {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+    async function sha256(text) {
+      try {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      } catch (e) {
+        // Simple fallback hash if crypto.subtle unavailable
+        let h = 0;
+        for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
+        return 'fb_' + Math.abs(h).toString(16);
+      }
+    }
+
+    function showToast(msg, duration = 3200) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto bg-forest text-white text-xs sm:text-sm px-4 py-3 rounded-xl flex items-center gap-2.5 transition-all duration-300 opacity-0 translate-y-2';
+      el.innerHTML = `<i data-lucide="check-circle" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(msg)}</span>`;
+      container.appendChild(el);
+      if (window.lucide) lucide.createIcons();
+      requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, duration);
+    }
+
+    function copyText(elementId) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      const text = el.textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('คัดลอกโค้ดเรียบร้อยแล้ว')).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); showToast('คัดลอกโค้ดเรียบร้อยแล้ว'); } catch (e) {}
+      ta.remove();
+    }
+
+    // ---------- IndexedDB Layer ----------
+    function openDB() {
+      return new Promise((resolve) => {
+        if (!window.indexedDB) {
+          useMemoryFallback = true;
+          resolve(null);
+          return;
+        }
+        try {
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            ['bills', 'sellers', 'backups', 'messages', 'settings'].forEach(store => {
+              if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: 'id' });
+            });
+          };
+          req.onsuccess = (e) => resolve(e.target.result);
+          req.onerror = () => { useMemoryFallback = true; resolve(null); };
+        } catch (err) {
+          useMemoryFallback = true;
+          resolve(null);
+        }
+      });
+    }
+
+    function dbGetAll(store) {
+      return new Promise((resolve) => {
+        if (!idb || useMemoryFallback) return resolve(null);
+        try {
+          const tx = idb.transaction(store, 'readonly');
+          const req = tx.objectStore(store).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        } catch (e) { resolve([]); }
+      });
+    }
+
+    function dbPut(store, obj) {
+      return new Promise((resolve) => {
+        if (!idb || useMemoryFallback) return resolve(true);
+        try {
+          const tx = idb.transaction(store, 'readwrite');
+          tx.objectStore(store).put(obj);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) { resolve(false); }
+      });
+    }
+
+    function dbDelete(store, id) {
+      return new Promise((resolve) => {
+        if (!idb || useMemoryFallback) return resolve(true);
+        try {
+          const tx = idb.transaction(store, 'readwrite');
+          tx.objectStore(store).delete(id);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) { resolve(false); }
+      });
+    }
+
+    function dbClear(store) {
+      return new Promise((resolve) => {
+        if (!idb || useMemoryFallback) return resolve(true);
+        try {
+          const tx = idb.transaction(store, 'readwrite');
+          tx.objectStore(store).clear();
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) { resolve(false); }
+      });
+    }
+
+    // ---------- Sample Initial Data (Seeded only if DB is empty) ----------
+    function buildSeedData() {
+      const sellers = [
+        { id: 'sel_1', name: 'นายสมชาย ใจดี', phone: '081-234-5678', address: 'ต.บ้านธิ จ.ลำพูน' },
+        { id: 'sel_2', name: 'นางมาลี ศรีสุข', phone: '089-876-5432', address: 'ต.ป่าซาง จ.ลำพูน' },
+        { id: 'sel_3', name: 'นายบุญมี คำมูล', phone: '086-555-1212', address: 'ต.ริมปิง จ.ลำพูน' },
+        { id: 'sel_4', name: 'คุณประเสริฐ พงษ์ไทย', phone: '082-334-9900', address: 'อ.สันป่าตอง จ.เชียงใหม่' }
+      ];
+
+      const makeItem = (grade, baskets, stdWeight, extraWeight, pricePerKg) => {
+        const totalWeight = (baskets * stdWeight) + extraWeight;
+        const subtotal = totalWeight * pricePerKg;
+        return { grade, baskets, stdWeight, extraWeight, totalWeight, pricePerKg, subtotal };
+      };
+
+      const rawBills = [
+        {
+          id: 'bill_seed_1', billNo: 'SKK-20261216-001', date: '2026-12-16',
+          sellerName: 'นายสมชาย ใจดี', phone: '081-234-5678', status: 'ชำระแล้ว',
+          note: 'ลำไยสดคัดพิเศษ รอบเช้า',
+          items: [
+            makeItem('AA', 12, 27, 4.5, 42),
+            makeItem('A', 8, 27, 2.0, 35)
+          ]
+        },
+        {
+          id: 'bill_seed_2', billNo: 'SKK-20261217-001', date: '2026-12-17',
+          sellerName: 'นางมาลี ศรีสุข', phone: '089-876-5432', status: 'ชำระแล้ว',
+          note: 'ส่งครบหน้าลาน',
+          items: [
+            makeItem('AA', 15, 27, 0, 43),
+            makeItem('B', 10, 27, 5.5, 26),
+            makeItem('C', 4, 27, 1.5, 18)
+          ]
+        },
+        {
+          id: 'bill_seed_3', billNo: 'SKK-20261218-001', date: '2026-12-18',
+          sellerName: 'นายบุญมี คำมูล', phone: '086-555-1212', status: 'รอชำระ',
+          note: 'นัดโอนยอดช่วงเย็น',
+          items: [
+            makeItem('A', 18, 27, 6.0, 36),
+            makeItem('B', 7, 27, 3.0, 25),
+            makeItem('D', 3, 27, 2.0, 12)
+          ]
+        },
+        {
+          id: 'bill_seed_4', billNo: 'SKK-20261219-001', date: '2026-12-19',
+          sellerName: 'คุณประเสริฐ พงษ์ไทย', phone: '082-334-9900', status: 'จ่ายบางส่วน',
+          note: 'จ่ายมัดจำแล้ว 10,000 บาท',
+          items: [
+            makeItem('AA', 20, 27, 3.5, 44),
+            makeItem('A', 11, 27, 0, 36),
+            makeItem('C', 5, 27, 4.0, 19)
+          ]
+        },
+        {
+          id: 'bill_seed_5', billNo: 'SKK-20261220-001', date: '2026-12-20',
+          sellerName: 'นายสมชาย ใจดี', phone: '081-234-5678', status: 'ชำระแล้ว',
+          note: 'รอบเก็บเพิ่มก่อนเที่ยง',
+          items: [
+            makeItem('AA', 9, 27, 2.5, 45),
+            makeItem('B', 6, 27, 1.0, 27)
+          ]
+        }
+      ];
+
+      const bills = rawBills.map(b => ({ ...b, ...computeBillTotals(b.items), updatedAt: new Date().toISOString() }));
+      return { sellers, bills };
+    }
+
+    function computeBillTotals(items) {
+      let totalBaskets = 0, totalWeight = 0, totalAmount = 0;
+      (items || []).forEach(it => {
+        totalBaskets += Number(it.baskets) || 0;
+        totalWeight += Number(it.totalWeight) || 0;
+        totalAmount += Number(it.subtotal) || 0;
+      });
+      return { totalBaskets, totalWeight, totalAmount };
+    }
+
+    function generateBillNo(dateStr) {
+      const compact = (dateStr || todayISO()).replace(/-/g, '');
+      const prefix = `SKK-${compact}-`;
+      let maxSeq = 0;
+      state.bills.forEach(b => {
+        if (b.billNo && b.billNo.startsWith(prefix)) {
+          const num = parseInt(b.billNo.slice(prefix.length), 10);
+          if (!isNaN(num) && num > maxSeq) maxSeq = num;
+        }
+      });
+      return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+    }
+
+    // ---------- Initialization ----------
+    async function initApp() {
+      idb = await openDB();
+      const statusText = document.getElementById('db-status-text');
+      if (useMemoryFallback) {
+        statusText.textContent = 'โหมดหน่วยความจำ';
+      } else {
+        statusText.textContent = 'IndexedDB พร้อม';
+      }
+
+      const [bills, sellers, backups, messages, settingsRows] = await Promise.all([
+        dbGetAll('bills'),
+        dbGetAll('sellers'),
+        dbGetAll('backups'),
+        dbGetAll('messages'),
+        dbGetAll('settings')
+      ]);
+
+      const settingsObj = settingsRows && settingsRows.find(r => r.id === 'main');
+      if (settingsObj) {
+        state.settings = { ...state.settings, ...settingsObj };
+      } else {
+        state.settings.ownerHash = await sha256('skk2026');
+        await dbPut('settings', { id: 'main', ...state.settings });
+      }
+
+      if (bills && bills.length > 0) {
+        state.bills = bills;
+        state.sellers = sellers || [];
+        state.backups = (backups || []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        state.messages = messages || [];
+      } else {
+        const seed = buildSeedData();
+        state.bills = seed.bills;
+        state.sellers = seed.sellers;
+        for (const s of state.sellers) await dbPut('sellers', s);
+        for (const b of state.bills) await dbPut('bills', b);
+        await createSnapshot('ข้อมูลเริ่มต้นระบบ');
+      }
+
+      updateSettingsUI();
+      initBillForm();
+      switchAppTab('dashboard');
+      renderAll();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // ---------- Navigation ----------
+
+    function switchAppTab(tab) {
+      ['dashboard', 'bills', 'sellers', 'database'].forEach(t => {
+        const el = document.getElementById(`tab-${t}`);
+        el.classList.toggle('hidden', t !== tab);
+        if (t === tab) {
+          el.classList.add('fade-in');
+          requestAnimationFrame(() => el.classList.add('visible'));
+        }
+      });
+      document.querySelectorAll('.app-tab-btn').forEach(btn => {
+        const active = btn.dataset.appTab === tab;
+        btn.classList.toggle('bg-forest', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('text-forest', !active);
+        btn.classList.toggle('bg-white', !active && btn.closest('.lg\\:hidden'));
+      });
+      if (tab === 'dashboard') renderDashboard();
+      if (tab === 'bills') renderBillsList();
+      if (tab === 'sellers') renderSellersList();
+      if (tab === 'database') renderSnapshots();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function toggleMobileMenu() {
+      document.getElementById('mobile-menu').classList.toggle('hidden');
+    }
+
+
+
+    // ---------- Owner Login & Security ----------
+    function openLoginModal() {
+      document.getElementById('login-error-msg').classList.add('hidden');
+      document.getElementById('login-password-input').value = '';
+      document.getElementById('login-modal').classList.remove('hidden');
+    }
+    async function submitOwnerLogin(e) {
+      e.preventDefault();
+      const pw = document.getElementById('login-password-input').value;
+      const hash = await sha256(pw);
+      if (hash === state.settings.ownerHash) {
+        state.isAuthenticated = true;
+        closeModal('login-modal');
+        document.getElementById('view-app').classList.remove('opacity-25', 'pointer-events-none');
+        showToast('เข้าสู่ระบบบัญชีเจ้าของสำเร็จ');
+        switchAppTab('dashboard');
+      } else {
+        document.getElementById('login-error-msg').classList.remove('hidden');
+      }
+    }
+    function lockOwnerSession() {
+      state.isAuthenticated = false;
+      document.getElementById('view-app').classList.add('opacity-25', 'pointer-events-none');
+      openLoginModal();
+      showToast('ล็อกหน้าจอระบบเรียบร้อยแล้ว');
+    }
+    async function changeOwnerPassword() {
+      const p1 = document.getElementById('new-owner-pass').value;
+      const p2 = document.getElementById('confirm-owner-pass').value;
+      if (p1.length < 4) return showToast('รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร');
+      if (p1 !== p2) return showToast('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
+      state.settings.ownerHash = await sha256(p1);
+      await dbPut('settings', { id: 'main', ...state.settings });
+      document.getElementById('new-owner-pass').value = '';
+      document.getElementById('confirm-owner-pass').value = '';
+      showToast('เปลี่ยนรหัสผ่านเจ้าของเรียบร้อยแล้ว');
+    }
+
+    // ---------- Modals ----------
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+    function askConfirm(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      const btn = document.getElementById('confirm-ok-btn');
+      btn.onclick = () => { closeModal('confirm-modal'); onConfirm(); };
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    // ---------- Bill Form & Auto Calculation ----------
+    function initBillForm() {
+      const dateInput = document.getElementById('bill-date');
+      dateInput.value = todayISO();
+      document.getElementById('bill-no-display').textContent = generateBillNo(dateInput.value);
+      const tbody = document.getElementById('grade-rows-tbody');
+      tbody.innerHTML = '';
+      addGradeRow({ grade: 'AA', baskets: 0, stdWeight: DEFAULT_STD_WEIGHT, extraWeight: 0, pricePerKg: 42 });
+      refreshSellerDatalist();
+    }
+
+    function onBillDateChange() {
+      if (!document.getElementById('editing-bill-id').value) {
+        document.getElementById('bill-no-display').textContent = generateBillNo(document.getElementById('bill-date').value);
+      }
+    }
+
+    function onSellerNameInput() {
+      const name = document.getElementById('bill-seller').value.trim();
+      const found = state.sellers.find(s => s.name === name);
+      if (found && found.phone && !document.getElementById('bill-phone').value) {
+        document.getElementById('bill-phone').value = found.phone;
+      }
+    }
+
+    function refreshSellerDatalist() {
+      const dl = document.getElementById('seller-datalist');
+      dl.innerHTML = state.sellers.map(s => `<option value="${escapeHtml(s.name)}"></option>`).join('');
+    }
+
+    function addGradeRow(data = {}) {
+      const tbody = document.getElementById('grade-rows-tbody');
+      const tr = document.createElement('tr');
+      tr.className = 'grade-row';
+      const gradeVal = data.grade || 'A';
+      const baskets = data.baskets ?? 0;
+      const stdWeight = data.stdWeight ?? DEFAULT_STD_WEIGHT;
+      const extraWeight = data.extraWeight ?? 0;
+      const pricePerKg = data.pricePerKg ?? 0;
+
+      tr.innerHTML = `
+        <td class="py-2.5 px-3">
+          <select class="row-grade w-full px-2.5 py-2 rounded-lg hairline text-sm font-medium bg-white" onchange="recalcBillForm()">
+            ${GRADES.map(g => `<option value="${g}" ${g === gradeVal ? 'selected' : ''}>เกรด ${g}</option>`).join('')}
+          </select>
+        </td>
+        <td class="py-2.5 px-3">
+          <input type="number" min="0" step="1" value="${baskets}" oninput="recalcBillForm()" class="row-baskets w-full px-2.5 py-2 rounded-lg hairline text-sm text-right tabular-nums bg-white" />
+        </td>
+        <td class="py-2.5 px-3">
+          <input type="number" min="0" step="any" value="${stdWeight}" oninput="recalcBillForm()" class="row-std w-full px-2.5 py-2 rounded-lg hairline text-sm text-right tabular-nums bg-white" />
+        </td>
+        <td class="py-2.5 px-3">
+          <input type="number" min="0" step="any" value="${extraWeight}" oninput="recalcBillForm()" class="row-extra w-full px-2.5 py-2 rounded-lg hairline text-sm text-right tabular-nums bg-white" />
+        </td>
+        <td class="py-2.5 px-3 text-right font-medium text-forest tabular-nums row-weight">0.00</td>
+        <td class="py-2.5 px-3">
+          <input type="number" min="0" step="any" value="${pricePerKg}" oninput="recalcBillForm()" class="row-price w-full px-2.5 py-2 rounded-lg hairline text-sm text-right tabular-nums bg-white" />
+        </td>
+        <td class="py-2.5 px-3 text-right font-semibold text-forest tabular-nums row-subtotal">0.00</td>
+        <td class="py-2.5 px-3 text-center">
+          <button type="button" onclick="removeGradeRow(this)" class="p-1.5 rounded-lg text-forest-muted hover:text-forest hover:bg-cream transition" title="ลบแถว">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+      if (window.lucide) lucide.createIcons();
+      recalcBillForm();
+    }
+
+    function removeGradeRow(btn) {
+      const tbody = document.getElementById('grade-rows-tbody');
+      if (tbody.querySelectorAll('.grade-row').length <= 1) {
+        showToast('ต้องมีรายการเกรดอย่างน้อย 1 แถวในบิล');
+        return;
+      }
+      btn.closest('.grade-row').remove();
+      recalcBillForm();
+    }
+
+    function recalcBillForm() {
+      let totalBaskets = 0, totalWeight = 0, totalAmount = 0;
+      let hasNegative = false;
+      document.querySelectorAll('#grade-rows-tbody .grade-row').forEach(tr => {
+        const baskets = parseFloat(tr.querySelector('.row-baskets').value) || 0;
+        const std = parseFloat(tr.querySelector('.row-std').value) || 0;
+        const extra = parseFloat(tr.querySelector('.row-extra').value) || 0;
+        const price = parseFloat(tr.querySelector('.row-price').value) || 0;
+
+        if (baskets < 0 || std < 0 || extra < 0 || price < 0) hasNegative = true;
+        const safeB = Math.max(0, baskets);
+        const safeStd = Math.max(0, std);
+        const safeExtra = Math.max(0, extra);
+        const safePrice = Math.max(0, price);
+
+        const weight = (safeB * safeStd) + safeExtra;
+        const sub = weight * safePrice;
+
+        tr.querySelector('.row-weight').textContent = fmtNum(weight);
+        tr.querySelector('.row-subtotal').textContent = fmtNum(sub);
+
+        totalBaskets += safeB;
+        totalWeight += weight;
+        totalAmount += sub;
+      });
+
+      document.getElementById('form-total-baskets').textContent = fmtInt(totalBaskets);
+      document.getElementById('form-total-weight').textContent = `${fmtNum(totalWeight)} กก.`;
+      document.getElementById('form-total-amount').textContent = fmtMoney(totalAmount);
+
+      const vmsg = document.getElementById('bill-validation-msg');
+      if (hasNegative) {
+        vmsg.textContent = 'พบค่าติดลบในตาราง กรุณาตรวจสอบตัวเลขก่อนบันทึก';
+        vmsg.classList.remove('hidden');
+      } else {
+        vmsg.classList.add('hidden');
+      }
+      return { totalBaskets, totalWeight, totalAmount, hasNegative };
+    }
+
+    function resetBillForm() {
+      document.getElementById('editing-bill-id').value = '';
+      document.getElementById('bill-form-heading').textContent = 'สร้างบิลรับซื้อลำไยใหม่';
+      document.getElementById('form-mode-badge').textContent = 'บิลใหม่';
+      document.getElementById('cancel-edit-btn').classList.add('hidden');
+      document.getElementById('save-bill-btn-text').textContent = 'บันทึกบิลรับซื้อ';
+      document.getElementById('bill-date').value = todayISO();
+      document.getElementById('bill-no-display').textContent = generateBillNo(todayISO());
+      document.getElementById('bill-seller').value = '';
+      document.getElementById('bill-phone').value = '';
+      document.getElementById('bill-status').value = 'ชำระแล้ว';
+      document.getElementById('bill-note').value = '';
+      document.getElementById('grade-rows-tbody').innerHTML = '';
+      addGradeRow({ grade: 'AA', baskets: 0, stdWeight: DEFAULT_STD_WEIGHT, extraWeight: 0, pricePerKg: 42 });
+    }
+
+    async function saveBill(e) {
+      e.preventDefault();
+      if (state.saving) return; // Prevent duplicate saves
+
+      const calc = recalcBillForm();
+      if (calc.hasNegative) {
+        showToast('ไม่สามารถบันทึกค่าติดลบได้ กรุณาตรวจสอบข้อมูล');
+        return;
+      }
+
+      const sellerName = document.getElementById('bill-seller').value.trim();
+      const date = document.getElementById('bill-date').value;
+      const phone = document.getElementById('bill-phone').value.trim();
+      const status = document.getElementById('bill-status').value;
+      const note = document.getElementById('bill-note').value.trim();
+
+      if (!sellerName || !date) {
+        showToast('กรุณากรอกวันที่และชื่อผู้ขายให้ครบถ้วน');
+        return;
+      }
+
+      const items = [];
+      document.querySelectorAll('#grade-rows-tbody .grade-row').forEach(tr => {
+        const grade = tr.querySelector('.row-grade').value;
+        const baskets = parseFloat(tr.querySelector('.row-baskets').value) || 0;
+        const stdWeight = parseFloat(tr.querySelector('.row-std').value) || 0;
+        const extraWeight = parseFloat(tr.querySelector('.row-extra').value) || 0;
+        const pricePerKg = parseFloat(tr.querySelector('.row-price').value) || 0;
+        const totalWeight = (baskets * stdWeight) + extraWeight;
+        const subtotal = totalWeight * pricePerKg;
+        items.push({ grade, baskets, stdWeight, extraWeight, totalWeight, pricePerKg, subtotal });
+      });
+
+      if (items.every(it => it.totalWeight <= 0)) {
+        showToast('กรุณากรอกจำนวนตะกร้าหรือน้ำหนักเศษอย่างน้อย 1 รายการ');
+        return;
+      }
+
+      state.saving = true;
+      const saveBtn = document.getElementById('save-bill-btn');
+      saveBtn.disabled = true;
+
+      try {
+        const editingId = document.getElementById('editing-bill-id').value;
+        let bill;
+
+        if (editingId) {
+          await createSnapshot(`ก่อนแก้ไขบิล ${document.getElementById('bill-no-display').textContent}`);
+          const existing = state.bills.find(b => b.id === editingId);
+          bill = {
+            id: editingId,
+            billNo: existing ? existing.billNo : document.getElementById('bill-no-display').textContent,
+            date, sellerName, phone, status, note, items,
+            ...computeBillTotals(items),
+            updatedAt: new Date().toISOString()
+          };
+          const idx = state.bills.findIndex(b => b.id === editingId);
+          if (idx >= 0) state.bills[idx] = bill;
+          showToast(`บันทึกการแก้ไขบิล ${bill.billNo} สำเร็จ`);
+        } else {
+          const billNo = generateBillNo(date);
+          bill = {
+            id: genId('bill'),
+            billNo,
+            date, sellerName, phone, status, note, items,
+            ...computeBillTotals(items),
+            updatedAt: new Date().toISOString()
+          };
+          state.bills.unshift(bill);
+          showToast(`บันทึกบิลใหม่ ${billNo} สำเร็จ`);
+        }
+
+        // Auto-add seller if new
+        if (!state.sellers.some(s => s.name === sellerName)) {
+          const newSeller = { id: genId('sel'), name: sellerName, phone, address: '' };
+          state.sellers.push(newSeller);
+          await dbPut('sellers', newSeller);
+          refreshSellerDatalist();
+        }
+
+        await dbPut('bills', bill);
+
+        // Realtime Google Sheets auto-sync if enabled
+        if (state.settings.gsheetAutoSync && state.settings.gsheetUrl) {
+          pushBillToGSheet(bill, editingId ? 'update' : 'create');
+        }
+
+        resetBillForm();
+        renderAll();
+      } finally {
+        state.saving = false;
+        saveBtn.disabled = false;
+      }
+    }
+
+    function editBill(billId) {
+      const b = state.bills.find(x => x.id === billId);
+      if (!b) return;
+      switchAppTab('bills');
+      document.getElementById('editing-bill-id').value = b.id;
+      document.getElementById('bill-form-heading').textContent = `แก้ไขบิล ${b.billNo}`;
+      document.getElementById('form-mode-badge').textContent = 'โหมดแก้ไข';
+      document.getElementById('bill-no-display').textContent = b.billNo;
+      document.getElementById('cancel-edit-btn').classList.remove('hidden');
+      document.getElementById('save-bill-btn-text').textContent = 'บันทึกการแก้ไข';
+
+      document.getElementById('bill-date').value = b.date;
+      document.getElementById('bill-seller').value = b.sellerName;
+      document.getElementById('bill-phone').value = b.phone || '';
+      document.getElementById('bill-status').value = b.status;
+      document.getElementById('bill-note').value = b.note || '';
+
+      const tbody = document.getElementById('grade-rows-tbody');
+      tbody.innerHTML = '';
+      (b.items || []).forEach(it => addGradeRow(it));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function confirmDeleteBill(billId) {
+      const b = state.bills.find(x => x.id === billId);
+      if (!b) return;
+      askConfirm('ยืนยันการลบบิล', `ต้องการลบบิล ${b.billNo} (${b.sellerName}) ใช่หรือไม่? ระบบจะสำรองข้อมูลอัตโนมัติก่อนลบ`, async () => {
+        await createSnapshot(`ก่อนลบบิล ${b.billNo}`);
+        state.bills = state.bills.filter(x => x.id !== billId);
+        await dbDelete('bills', billId);
+        if (state.settings.gsheetAutoSync && state.settings.gsheetUrl) {
+          pushBillToGSheet(b, 'delete');
+        }
+        renderAll();
+        showToast(`ลบบิล ${b.billNo} เรียบร้อยแล้ว`);
+      });
+    }
+
+    function clearBillFilters() {
+      ['filter-search', 'filter-date-from', 'filter-date-to', 'filter-grade', 'filter-status', 'filter-price-min', 'filter-price-max']
+        .forEach(id => { document.getElementById(id).value = ''; });
+      renderBillsList();
+    }
+
+    function getFilteredBills() {
+      const q = (document.getElementById('filter-search').value || '').trim().toLowerCase();
+      const dFrom = document.getElementById('filter-date-from').value;
+      const dTo = document.getElementById('filter-date-to').value;
+      const grade = document.getElementById('filter-grade').value;
+      const status = document.getElementById('filter-status').value;
+      const pMin = parseFloat(document.getElementById('filter-price-min').value);
+      const pMax = parseFloat(document.getElementById('filter-price-max').value);
+
+      return state.bills
+        .filter(b => {
+          if (q && !(b.billNo.toLowerCase().includes(q) || b.sellerName.toLowerCase().includes(q))) return false;
+          if (dFrom && b.date < dFrom) return false;
+          if (dTo && b.date > dTo) return false;
+          if (status && b.status !== status) return false;
+          if (grade && !(b.items || []).some(it => it.grade === grade)) return false;
+          if (!isNaN(pMin) && b.totalAmount < pMin) return false;
+          if (!isNaN(pMax) && b.totalAmount > pMax) return false;
+          return true;
+        })
+        .sort((a, b) => b.date.localeCompare(a.date) || b.billNo.localeCompare(a.billNo));
+    }
+
+    function renderBillsList() {
+      const list = getFilteredBills();
+      document.getElementById('bills-count-label').textContent = `พบ ${list.length} รายการ`;
+      const tbody = document.getElementById('bills-list-tbody');
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-10 text-center text-sm text-forest-muted">ไม่พบรายการบิลที่ตรงกับเงื่อนไข</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map(b => {
+        const gradesStr = [...new Set((b.items || []).map(it => it.grade))].join(', ');
+        const statusCls = b.status === 'ชำระแล้ว'
+          ? 'bg-forest text-white'
+          : b.status === 'รอชำระ'
+            ? 'bg-cream text-forest hairline'
+            : 'bg-white text-forest hairline';
+        return `
+          <tr class="hover:bg-cream-soft/70 transition">
+            <td class="py-3 px-3 font-medium text-forest whitespace-nowrap">${escapeHtml(b.billNo)}</td>
+            <td class="py-3 px-3 text-forest-muted whitespace-nowrap">${escapeHtml(b.date)}</td>
+            <td class="py-3 px-3 font-medium text-forest">${escapeHtml(b.sellerName)}</td>
+            <td class="py-3 px-3 text-xs text-forest-muted">${escapeHtml(gradesStr)}</td>
+            <td class="py-3 px-3 text-right">${fmtInt(b.totalBaskets)}</td>
+            <td class="py-3 px-3 text-right">${fmtNum(b.totalWeight)}</td>
+            <td class="py-3 px-3 text-right font-semibold text-forest">${fmtNum(b.totalAmount)}</td>
+            <td class="py-3 px-3">
+              <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${statusCls}">${escapeHtml(b.status)}</span>
+            </td>
+            <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
+              <button type="button" onclick="viewBillDetail('${b.id}')" class="px-2.5 py-1 rounded-lg text-xs hairline hover:bg-cream">ดู</button>
+              <button type="button" onclick="editBill('${b.id}')" class="px-2.5 py-1 rounded-lg text-xs bg-cream hairline hover:bg-cream-border/60">แก้ไข</button>
+              <button type="button" onclick="confirmDeleteBill('${b.id}')" class="px-2.5 py-1 rounded-lg text-xs text-forest-muted hover:text-forest hover:bg-cream">ลบ</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function viewBillDetail(billId) {
+      const b = state.bills.find(x => x.id === billId);
+      if (!b) return;
+      document.getElementById('detail-bill-no').textContent = b.billNo;
+      document.getElementById('detail-bill-body').innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-cream-soft p-4 rounded-xl hairline text-xs">
+          <div><div class="text-forest-muted">วันที่รับซื้อ</div><div class="font-medium text-forest mt-0.5">${escapeHtml(b.date)}</div></div>
+          <div><div class="text-forest-muted">ชื่อผู้ขาย</div><div class="font-medium text-forest mt-0.5">${escapeHtml(b.sellerName)}</div></div>
+          <div><div class="text-forest-muted">เบอร์โทร</div><div class="font-medium text-forest mt-0.5">${escapeHtml(b.phone || '-')}</div></div>
+          <div><div class="text-forest-muted">สถานะชำระ</div><div class="font-medium text-forest mt-0.5">${escapeHtml(b.status)}</div></div>
+        </div>
+        <div class="overflow-x-auto rounded-xl hairline">
+          <table class="w-full text-xs text-left tabular-nums">
+            <thead class="bg-cream text-forest-muted">
+              <tr>
+                <th class="py-2.5 px-3">เกรด</th>
+                <th class="py-2.5 px-3 text-right">ตะกร้า</th>
+                <th class="py-2.5 px-3 text-right">มาตรฐาน</th>
+                <th class="py-2.5 px-3 text-right">เศษ (+กก.)</th>
+                <th class="py-2.5 px-3 text-right">น้ำหนักรวม</th>
+                <th class="py-2.5 px-3 text-right">ราคา/กก.</th>
+                <th class="py-2.5 px-3 text-right">ยอดเงิน</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-cream-border">
+              ${(b.items || []).map(it => `
+                <tr>
+                  <td class="py-2.5 px-3 font-medium">เกรด ${escapeHtml(it.grade)}</td>
+                  <td class="py-2.5 px-3 text-right">${fmtInt(it.baskets)}</td>
+                  <td class="py-2.5 px-3 text-right">${fmtNum(it.stdWeight)}</td>
+                  <td class="py-2.5 px-3 text-right">${fmtNum(it.extraWeight)}</td>
+                  <td class="py-2.5 px-3 text-right font-medium">${fmtNum(it.totalWeight)} กก.</td>
+                  <td class="py-2.5 px-3 text-right">${fmtNum(it.pricePerKg)}</td>
+                  <td class="py-2.5 px-3 text-right font-semibold">${fmtNum(it.subtotal)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-4 pt-2">
+          <div class="text-xs text-forest-muted">หมายเหตุ: ${escapeHtml(b.note || '-')}</div>
+          <div class="text-right">
+            <div class="text-xs text-forest-muted">รวม ${fmtInt(b.totalBaskets)} ตะกร้า &nbsp;|&nbsp; ${fmtNum(b.totalWeight)} กก.</div>
+            <div class="text-xl font-semibold text-forest tabular-nums">${fmtMoney(b.totalAmount)}</div>
+          </div>
+        </div>
+      `;
+      document.getElementById('detail-edit-btn').onclick = () => { closeModal('bill-detail-modal'); editBill(b.id); };
+      document.getElementById('detail-print-btn').onclick = () => printSingleBill(b);
+      document.getElementById('bill-detail-modal').classList.remove('hidden');
+    }
+
+    // ---------- Export Excel (CSV UTF-8 BOM) & Print / PDF ----------
+    function exportBillsCSV() {
+      const list = getFilteredBills();
+      if (list.length === 0) return showToast('ไม่มีข้อมูลบิลสำหรับส่งออก');
+      const headers = ['เลขที่บิล','วันที่','ชื่อผู้ขาย','เบอร์โทร','สถานะ','เกรด','จำนวนตะกร้า','น้ำหนักมาตรฐาน','น้ำหนักเศษ','น้ำหนักรวม(กก.)','ราคา/กก.','ยอดเงิน(บาท)','หมายเหตุ'];
+      const rows = [];
+      list.forEach(b => {
+        (b.items || []).forEach(it => {
+          rows.push([
+            b.billNo, b.date, b.sellerName, b.phone || '', b.status,
+            it.grade, it.baskets, it.stdWeight, it.extraWeight,
+            Number(it.totalWeight).toFixed(2), Number(it.pricePerKg).toFixed(2), Number(it.subtotal).toFixed(2), b.note || ''
+          ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
+        });
+      });
+      const csv = '\uFEFF' + headers.join(',') + '\n' + rows.join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `SKK-Longan-Bills-${todayISO()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('ส่งออกไฟล์ Excel (CSV) เรียบร้อยแล้ว');
+    }
+
+    function printSingleBill(b) {
+      const area = document.getElementById('print-area');
+      area.innerHTML = `
+        <div style="font-family:'IBM Plex Sans Thai',sans-serif;max-width:720px;margin:0 auto;">
+          <div style="display:flex;justify-content:space-between;border-bottom:1px solid #163A2B;padding-bottom:12px;margin-bottom:16px;">
+            <div>
+              <h1 style="margin:0;font-size:20px;">SKK — ใบรับซื้อลำไย</h1>
+              <p style="margin:4px 0 0;font-size:12px;">เลขที่บิล: ${escapeHtml(b.billNo)}</p>
+            </div>
+            <div style="text-align:right;font-size:12px;">
+              <div>วันที่: ${escapeHtml(b.date)}</div>
+              <div>สถานะ: ${escapeHtml(b.status)}</div>
+            </div>
+          </div>
+          <p style="font-size:13px;margin:0 0 12px;"><strong>ผู้ขาย / เจ้าของสวน:</strong> ${escapeHtml(b.sellerName)} ${b.phone ? `(${escapeHtml(b.phone)})` : ''}</p>
+          <table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <thead>
+              <tr style="background:#F5F2EB;">
+                <th style="border:1px solid #ccc;padding:6px;text-align:left;">เกรด</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">ตะกร้า</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">มาตรฐาน</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">เศษ (+กก.)</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">น้ำหนักรวม</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">ราคา/กก.</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">ยอดเงิน</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(b.items || []).map(it => `
+                <tr>
+                  <td style="border:1px solid #ccc;padding:6px;">เกรด ${escapeHtml(it.grade)}</td>
+                  <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtInt(it.baskets)}</td>
+                  <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtNum(it.stdWeight)}</td>
+                  <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtNum(it.extraWeight)}</td>
+                  <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtNum(it.totalWeight)}</td>
+                  <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtNum(it.pricePerKg)}</td>
+                  <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtNum(it.subtotal)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div style="margin-top:16px;text-align:right;font-size:14px;">
+            <div>จำนวนตะกร้ารวม: <strong>${fmtInt(b.totalBaskets)}</strong> | น้ำหนักรวม: <strong>${fmtNum(b.totalWeight)} กก.</strong></div>
+            <div style="font-size:18px;margin-top:4px;">ยอดเงินสุทธิ: <strong>${fmtMoney(b.totalAmount)}</strong></div>
+          </div>
+          <p style="font-size:12px;margin-top:12px;">หมายเหตุ: ${escapeHtml(b.note || '-')}</p>
+        </div>
+      `;
+      area.classList.remove('hidden');
+      window.print();
+      setTimeout(() => area.classList.add('hidden'), 500);
+    }
+
+    function printSummaryReport() {
+      const list = getFilteredBills();
+      const totalB = list.reduce((s, b) => s + b.totalBaskets, 0);
+      const totalW = list.reduce((s, b) => s + b.totalWeight, 0);
+      const totalA = list.reduce((s, b) => s + b.totalAmount, 0);
+      const area = document.getElementById('print-area');
+      area.innerHTML = `
+        <div style="font-family:'IBM Plex Sans Thai',sans-serif;">
+          <h1 style="margin:0 0 4px;font-size:18px;">SKK — รายงานสรุปรายการรับซื้อลำไย</h1>
+          <p style="margin:0 0 12px;font-size:12px;">พิมพ์เมื่อ: ${new Date().toLocaleString('th-TH')} | จำนวน ${list.length} บิล</p>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead>
+              <tr style="background:#F5F2EB;">
+                <th style="border:1px solid #ccc;padding:6px;text-align:left;">เลขที่บิล</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:left;">วันที่</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:left;">ผู้ขาย</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">ตะกร้า</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">น้ำหนักรวม (กก.)</th>
+                <th style="border:1px solid #ccc;padding:6px;text-align:right;">ยอดเงิน (บาท)</th>
+                <th style="border:1px solid #ccc;padding:6px;">สถานะ</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map(b => `
+                <tr>
+                  <td style="border:1px solid #ccc;padding:5px;">${escapeHtml(b.billNo)}</td>
+                  <td style="border:1px solid #ccc;padding:5px;">${escapeHtml(b.date)}</td>
+                  <td style="border:1px solid #ccc;padding:5px;">${escapeHtml(b.sellerName)}</td>
+                  <td style="border:1px solid #ccc;padding:5px;text-align:right;">${fmtInt(b.totalBaskets)}</td>
+                  <td style="border:1px solid #ccc;padding:5px;text-align:right;">${fmtNum(b.totalWeight)}</td>
+                  <td style="border:1px solid #ccc;padding:5px;text-align:right;">${fmtNum(b.totalAmount)}</td>
+                  <td style="border:1px solid #ccc;padding:5px;text-align:center;">${escapeHtml(b.status)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+            <tfoot>
+              <tr style="font-weight:bold;background:#F5F2EB;">
+                <td colspan="3" style="border:1px solid #ccc;padding:6px;">รวมทั้งหมด</td>
+                <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtInt(totalB)}</td>
+                <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtNum(totalW)}</td>
+                <td style="border:1px solid #ccc;padding:6px;text-align:right;">${fmtNum(totalA)}</td>
+                <td style="border:1px solid #ccc;padding:6px;"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `;
+      area.classList.remove('hidden');
+      window.print();
+      setTimeout(() => area.classList.add('hidden'), 500);
+    }
+
+    // ---------- Sellers Management ----------
+    function openSellerModal(id = null) {
+      document.getElementById('seller-id-input').value = id || '';
+      if (id) {
+        const s = state.sellers.find(x => x.id === id);
+        if (!s) return;
+        document.getElementById('seller-modal-title').textContent = 'แก้ไขข้อมูลผู้ขาย';
+        document.getElementById('seller-name-input').value = s.name;
+        document.getElementById('seller-phone-input').value = s.phone || '';
+        document.getElementById('seller-address-input').value = s.address || '';
+      } else {
+        document.getElementById('seller-modal-title').textContent = 'เพิ่มผู้ขายใหม่';
+        document.getElementById('seller-name-input').value = '';
+        document.getElementById('seller-phone-input').value = '';
+        document.getElementById('seller-address-input').value = '';
+      }
+      document.getElementById('seller-modal').classList.remove('hidden');
+    }
+
+    async function saveSeller(e) {
+      e.preventDefault();
+      const id = document.getElementById('seller-id-input').value;
+      const name = document.getElementById('seller-name-input').value.trim();
+      const phone = document.getElementById('seller-phone-input').value.trim();
+      const address = document.getElementById('seller-address-input').value.trim();
+      if (!name) return;
+
+      if (id) {
+        const idx = state.sellers.findIndex(x => x.id === id);
+        if (idx >= 0) {
+          state.sellers[idx] = { id, name, phone, address };
+          await dbPut('sellers', state.sellers[idx]);
+        }
+        showToast('แก้ไขข้อมูลผู้ขายเรียบร้อยแล้ว');
+      } else {
+        const s = { id: genId('sel'), name, phone, address };
+        state.sellers.push(s);
+        await dbPut('sellers', s);
+        showToast('เพิ่มผู้ขายใหม่เรียบร้อยแล้ว');
+      }
+      closeModal('seller-modal');
+      refreshSellerDatalist();
+      renderSellersList();
+    }
+
+    function confirmDeleteSeller(id) {
+      const s = state.sellers.find(x => x.id === id);
+      if (!s) return;
+      askConfirm('ยืนยันการลบผู้ขาย', `ต้องการลบรายชื่อ "${s.name}" ออกจากทะเบียนผู้ขายใช่หรือไม่? (ประวัติบิลเดิมยังคงอยู่)`, async () => {
+        await createSnapshot(`ก่อนลบผู้ขาย ${s.name}`);
+        state.sellers = state.sellers.filter(x => x.id !== id);
+        await dbDelete('sellers', id);
+        refreshSellerDatalist();
+        renderSellersList();
+        showToast('ลบข้อมูลผู้ขายเรียบร้อยแล้ว');
+      });
+    }
+
+    function renderSellersList() {
+      const q = (document.getElementById('seller-search').value || '').trim().toLowerCase();
+      const filtered = state.sellers.filter(s =>
+        !q || s.name.toLowerCase().includes(q) || (s.phone || '').includes(q)
+      );
+      const tbody = document.getElementById('sellers-list-tbody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-sm text-forest-muted">ไม่พบข้อมูลผู้ขาย</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map(s => {
+        const sbills = state.bills.filter(b => b.sellerName === s.name);
+        const totalW = sbills.reduce((sum, b) => sum + (Number(b.totalWeight) || 0), 0);
+        const totalA = sbills.reduce((sum, b) => sum + (Number(b.totalAmount) || 0), 0);
+        return `
+          <tr class="hover:bg-cream-soft/70 transition">
+            <td class="py-3 px-3 font-medium text-forest">${escapeHtml(s.name)}</td>
+            <td class="py-3 px-3 text-forest-muted">${escapeHtml(s.phone || '-')}</td>
+            <td class="py-3 px-3 text-forest-muted text-xs">${escapeHtml(s.address || '-')}</td>
+            <td class="py-3 px-3 text-right">${sbills.length}</td>
+            <td class="py-3 px-3 text-right">${fmtNum(totalW)}</td>
+            <td class="py-3 px-3 text-right font-semibold text-forest">${fmtMoney(totalA)}</td>
+            <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
+              <button type="button" onclick="openSellerHistory('${s.id}')" class="px-2.5 py-1 rounded-lg text-xs hairline hover:bg-cream">ประวัติ</button>
+              <button type="button" onclick="openSellerModal('${s.id}')" class="px-2.5 py-1 rounded-lg text-xs bg-cream hairline hover:bg-cream-border/60">แก้ไข</button>
+              <button type="button" onclick="confirmDeleteSeller('${s.id}')" class="px-2.5 py-1 rounded-lg text-xs text-forest-muted hover:text-forest hover:bg-cream">ลบ</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openSellerHistory(id) {
+      const s = state.sellers.find(x => x.id === id);
+      if (!s) return;
+      const sbills = state.bills.filter(b => b.sellerName === s.name).sort((a, b) => b.date.localeCompare(a.date));
+      const totalW = sbills.reduce((sum, b) => sum + (Number(b.totalWeight) || 0), 0);
+      const totalA = sbills.reduce((sum, b) => sum + (Number(b.totalAmount) || 0), 0);
+
+      document.getElementById('history-seller-name').textContent = s.name;
+      document.getElementById('history-seller-summary').innerHTML = `
+        <div class="bg-cream-soft rounded-xl p-3 hairline"><div class="text-[11px] text-forest-muted">จำนวนบิล</div><div class="text-lg font-semibold text-forest">${sbills.length}</div></div>
+        <div class="bg-cream-soft rounded-xl p-3 hairline"><div class="text-[11px] text-forest-muted">น้ำหนักสะสม</div><div class="text-lg font-semibold text-forest">${fmtNum(totalW)} กก.</div></div>
+        <div class="bg-forest text-white rounded-xl p-3"><div class="text-[11px] text-white/75">ยอดซื้อสะสม</div><div class="text-lg font-semibold">${fmtMoney(totalA)}</div></div>
+      `;
+      document.getElementById('history-seller-list').innerHTML = sbills.length === 0
+        ? `<div class="py-8 text-center text-sm text-forest-muted">ยังไม่มีประวัติการขาย</div>`
+        : `<table class="w-full text-xs text-left tabular-nums">
+            <thead class="hairline-b text-forest-muted">
+              <tr><th class="py-2 px-2">เลขที่บิล</th><th class="py-2 px-2">วันที่</th><th class="py-2 px-2 text-right">ตะกร้า</th><th class="py-2 px-2 text-right">น้ำหนักรวม</th><th class="py-2 px-2 text-right">ยอดเงิน</th><th class="py-2 px-2">สถานะ</th></tr>
+            </thead>
+            <tbody class="divide-y divide-cream-border">
+              ${sbills.map(b => `
+                <tr>
+                  <td class="py-2.5 px-2 font-medium">${escapeHtml(b.billNo)}</td>
+                  <td class="py-2.5 px-2">${escapeHtml(b.date)}</td>
+                  <td class="py-2.5 px-2 text-right">${fmtInt(b.totalBaskets)}</td>
+                  <td class="py-2.5 px-2 text-right">${fmtNum(b.totalWeight)} กก.</td>
+                  <td class="py-2.5 px-2 text-right font-semibold">${fmtMoney(b.totalAmount)}</td>
+                  <td class="py-2.5 px-2">${escapeHtml(b.status)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>`;
+      document.getElementById('seller-history-modal').classList.remove('hidden');
+    }
+
+    // ---------- Dashboard & Charts ----------
+    function setDashPreset(preset) {
+      const start = document.getElementById('dash-start');
+      const end = document.getElementById('dash-end');
+      const now = new Date();
+      if (preset === 'all') {
+        start.value = ''; end.value = '';
+      } else if (preset === 'today') {
+        start.value = todayISO(); end.value = todayISO();
+      } else if (preset === 'month') {
+        const y = now.getFullYear(), m = String(now.getMonth() + 1).padStart(2, '0');
+        start.value = `${y}-${m}-01`; end.value = todayISO();
+      } else if (preset === 'year') {
+        start.value = `${now.getFullYear()}-01-01`; end.value = todayISO();
+      }
+      renderDashboard();
+    }
+
+    function setDashPeriod(period) {
+      state.dashPeriod = period;
+      document.querySelectorAll('.period-btn').forEach(btn => {
+        const active = btn.dataset.period === period;
+        btn.classList.toggle('bg-forest', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('text-forest', !active);
+      });
+      renderDashboard();
+    }
+
+    function renderDashboard() {
+      const sDate = document.getElementById('dash-start').value;
+      const eDate = document.getElementById('dash-end').value;
+      const filtered = state.bills.filter(b => {
+        if (sDate && b.date < sDate) return false;
+        if (eDate && b.date > eDate) return false;
+        return true;
+      });
+
+      const totalBills = filtered.length;
+      const totalBaskets = filtered.reduce((s, b) => s + (Number(b.totalBaskets) || 0), 0);
+      const totalWeight = filtered.reduce((s, b) => s + (Number(b.totalWeight) || 0), 0);
+      const totalAmount = filtered.reduce((s, b) => s + (Number(b.totalAmount) || 0), 0);
+
+      document.getElementById('kpi-bills').textContent = fmtInt(totalBills);
+      document.getElementById('kpi-baskets').textContent = fmtInt(totalBaskets);
+      document.getElementById('kpi-weight').textContent = fmtNum(totalWeight);
+      document.getElementById('kpi-amount').textContent = fmtMoney(totalAmount);
+
+      // Grade aggregation
+      const byGrade = {};
+      GRADES.forEach(g => { byGrade[g] = { baskets: 0, weight: 0, amount: 0 }; });
+      filtered.forEach(b => {
+        (b.items || []).forEach(it => {
+          if (!byGrade[it.grade]) byGrade[it.grade] = { baskets: 0, weight: 0, amount: 0 };
+          byGrade[it.grade].baskets += Number(it.baskets) || 0;
+          byGrade[it.grade].weight += Number(it.totalWeight) || 0;
+          byGrade[it.grade].amount += Number(it.subtotal) || 0;
+        });
+      });
+
+      document.getElementById('dash-grade-tbody').innerHTML = GRADES.map(g => {
+        const d = byGrade[g];
+        const avg = d.weight > 0 ? d.amount / d.weight : 0;
+        return `
+          <tr>
+            <td class="py-3 px-3 font-medium text-forest">เกรด ${g}</td>
+            <td class="py-3 px-3 text-right">${fmtInt(d.baskets)}</td>
+            <td class="py-3 px-3 text-right">${fmtNum(d.weight)}</td>
+            <td class="py-3 px-3 text-right text-forest-muted">${fmtNum(avg)}</td>
+            <td class="py-3 px-3 text-right font-semibold text-forest">${fmtMoney(d.amount)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // Active period buttons
+      document.querySelectorAll('.period-btn').forEach(btn => {
+        const active = btn.dataset.period === state.dashPeriod;
+        btn.classList.toggle('bg-forest', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('text-forest', !active);
+      });
+
+      // Trend aggregation
+      const trendMap = {};
+      filtered.forEach(b => {
+        let key = b.date;
+        if (state.dashPeriod === 'monthly') key = b.date.slice(0, 7);
+        if (state.dashPeriod === 'yearly') key = b.date.slice(0, 4);
+        trendMap[key] = (trendMap[key] || 0) + (Number(b.totalAmount) || 0);
+      });
+      const trendLabels = Object.keys(trendMap).sort();
+      const trendValues = trendLabels.map(k => trendMap[k]);
+
+      // Render Grade Bar Chart
+      if (typeof Chart !== 'undefined') {
+        const gCtx = document.getElementById('grade-chart');
+        if (gradeChartInstance) gradeChartInstance.destroy();
+        gradeChartInstance = new Chart(gCtx, {
+          type: 'bar',
+          data: {
+            labels: GRADES.map(g => `เกรด ${g}`),
+            datasets: [{
+              label: 'น้ำหนักรวม (กก.)',
+              data: GRADES.map(g => byGrade[g].weight),
+              backgroundColor: ['#163A2B', '#24523E', '#3D5A4C', '#6B8577', '#A5B8AE'],
+              borderRadius: 8,
+              maxBarThickness: 42
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { beginAtZero: true, grid: { color: '#E4DED2' }, ticks: { color: '#3D5A4C', font: { family: 'IBM Plex Sans Thai' } } },
+              x: { grid: { display: false }, ticks: { color: '#163A2B', font: { family: 'IBM Plex Sans Thai', weight: 500 } } }
+            }
+          }
+        });
+
+        const tCtx = document.getElementById('trend-chart');
+        if (trendChartInstance) trendChartInstance.destroy();
+        trendChartInstance = new Chart(tCtx, {
+          type: 'line',
+          data: {
+            labels: trendLabels,
+            datasets: [{
+              label: 'ยอดซื้อรวม (บาท)',
+              data: trendValues,
+              borderColor: '#163A2B',
+              backgroundColor: 'rgba(22, 58, 43, 0.08)',
+              fill: true,
+              tension: 0.32,
+              pointBackgroundColor: '#163A2B',
+              pointRadius: 4
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { beginAtZero: true, grid: { color: '#E4DED2' }, ticks: { color: '#3D5A4C', font: { family: 'IBM Plex Sans Thai' } } },
+              x: { grid: { display: false }, ticks: { color: '#163A2B', font: { family: 'IBM Plex Sans Thai' } } }
+            }
+          }
+        });
+      }
+    }
+
+    // ---------- Backups & Snapshots ----------
+    async function createSnapshot(label) {
+      const snap = {
+        id: genId('snap'),
+        label,
+        createdAt: new Date().toISOString(),
+        billsCount: state.bills.length,
+        data: JSON.stringify({ bills: state.bills, sellers: state.sellers })
+      };
+      state.backups.unshift(snap);
+      await dbPut('backups', snap);
+      if (state.backups.length > 15) {
+        const old = state.backups.pop();
+        await dbDelete('backups', old.id);
+      }
+      renderSnapshots();
+    }
+
+    async function createManualSnapshot() {
+      await createSnapshot('สำรองข้อมูลด้วยตนเอง');
+      showToast('สร้างจุดสำรองข้อมูลเรียบร้อยแล้ว');
+    }
+
+    function restoreSnapshot(snapId) {
+      const snap = state.backups.find(x => x.id === snapId);
+      if (!snap) return;
+      askConfirm('กู้คืนข้อมูลจากจุดสำรอง', `ต้องการกู้คืนข้อมูลกลับไปยัง "${snap.label}" (${snap.billsCount} บิล) ใช่หรือไม่?`, async () => {
+        const parsed = JSON.parse(snap.data);
+        state.bills = parsed.bills || [];
+        state.sellers = parsed.sellers || [];
+        await dbClear('bills');
+        await dbClear('sellers');
+        for (const b of state.bills) await dbPut('bills', b);
+        for (const s of state.sellers) await dbPut('sellers', s);
+        refreshSellerDatalist();
+        renderAll();
+        showToast('กู้คืนข้อมูลเรียบร้อยแล้ว');
+      });
+    }
+
+    function renderSnapshots() {
+      const container = document.getElementById('snapshots-list');
+      if (state.backups.length === 0) {
+        container.innerHTML = `<div class="py-6 text-center text-xs text-forest-muted">ยังไม่มีจุดสำรองข้อมูล</div>`;
+        return;
+      }
+      container.innerHTML = state.backups.map(s => `
+        <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-sm font-medium text-forest">${escapeHtml(s.label)}</div>
+            <div class="text-xs text-forest-muted">${new Date(s.createdAt).toLocaleString('th-TH')} &nbsp;•&nbsp; ${s.billsCount} บิล</div>
+          </div>
+          <button type="button" onclick="restoreSnapshot('${s.id}')" class="px-3.5 py-1.5 rounded-full text-xs hairline hover:bg-cream transition">กู้คืนจุดนี้</button>
+        </div>
+      `).join('');
+    }
+
+    function downloadBackupJSON() {
+      const payload = {
+        app: 'SKK-Longan-Accounting',
+        exportedAt: new Date().toISOString(),
+        bills: state.bills,
+        sellers: state.sellers
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `SKK-Backup-${todayISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('ดาวน์โหลดไฟล์สำรอง JSON เรียบร้อยแล้ว');
+    }
+
+    function importBackupJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!Array.isArray(parsed.bills)) throw new Error('Invalid format');
+          askConfirm('ยืนยันการนำเข้าข้อมูล', `พบข้อมูล ${parsed.bills.length} บิล และ ${(parsed.sellers || []).length} ผู้ขาย ต้องการกู้คืนและแทนที่ข้อมูลปัจจุบันใช่หรือไม่?`, async () => {
+            await createSnapshot('ก่อนนำเข้าไฟล์ JSON');
+            state.bills = parsed.bills;
+            state.sellers = parsed.sellers || [];
+            await dbClear('bills');
+            await dbClear('sellers');
+            for (const b of state.bills) await dbPut('bills', b);
+            for (const s of state.sellers) await dbPut('sellers', s);
+            refreshSellerDatalist();
+            renderAll();
+            showToast('นำเข้าข้อมูลสำรองเรียบร้อยแล้ว');
+          });
+        } catch (err) {
+          showToast('รูปแบบไฟล์ JSON ไม่ถูกต้อง');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    }
+
+    // ---------- Supabase & Google Sheets Sync ----------
+    function updateSettingsUI() {
+      document.getElementById('supa-url').value = state.settings.supabaseUrl || '';
+      document.getElementById('supa-key').value = state.settings.supabaseKey || '';
+      document.getElementById('gsheet-url').value = state.settings.gsheetUrl || '';
+      document.getElementById('gsheet-autosync').checked = !!state.settings.gsheetAutoSync;
+      document.getElementById('supa-status-badge').textContent = state.settings.supabaseUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่เชื่อมต่อ';
+      document.getElementById('gsheet-status-badge').textContent = state.settings.gsheetUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่ตั้งค่า';
+    }
+
+    async function saveSupabaseConfig() {
+      state.settings.supabaseUrl = document.getElementById('supa-url').value.trim().replace(/\/$/, '');
+      state.settings.supabaseKey = document.getElementById('supa-key').value.trim();
+      await dbPut('settings', { id: 'main', ...state.settings });
+      updateSettingsUI();
+      showToast('บันทึกการตั้งค่า Supabase เรียบร้อยแล้ว');
+    }
+
+    async function syncToSupabase() {
+      const { supabaseUrl, supabaseKey } = state.settings;
+      if (!supabaseUrl || !supabaseKey) return showToast('กรุณากรอก Supabase URL และ Anon Key ก่อน');
+      try {
+        const payload = state.bills.map(b => ({
+          id: b.id, bill_no: b.billNo, bill_date: b.date, seller_name: b.sellerName,
+          phone: b.phone || '', status: b.status, note: b.note || '',
+          items: b.items || [], total_baskets: b.totalBaskets,
+          total_weight: b.totalWeight, total_amount: b.totalAmount, updated_at: b.updatedAt
+        }));
+        const res = await fetch(`${supabaseUrl}/rest/v1/skk_bills`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': supabaseKey,
+            'Authorization': `Bearer ${supabaseKey}`,
+            'Prefer': 'resolution=merge-duplicates'
+          },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        document.getElementById('supa-status-badge').textContent = 'ซิงก์สำเร็จ';
+        showToast('ซิงก์ข้อมูลขึ้น Supabase สำเร็จ');
+      } catch (err) {
+        document.getElementById('supa-status-badge').textContent = 'เชื่อมต่อไม่ได้';
+        showToast('ไม่สามารถเชื่อมต่อ Supabase จากหน้านี้ได้ กรุณาตรวจสอบ URL/Key หรือเปิดใช้ผ่านเบราว์เซอร์จริง');
+      }
+    }
+
+    async function saveGSheetConfig() {
+      state.settings.gsheetUrl = document.getElementById('gsheet-url').value.trim();
+      state.settings.gsheetAutoSync = document.getElementById('gsheet-autosync').checked;
+      await dbPut('settings', { id: 'main', ...state.settings });
+      updateSettingsUI();
+      showToast('บันทึกการตั้งค่า Google Sheets เรียบร้อยแล้ว');
+    }
+
+    async function pushBillToGSheet(bill, action = 'upsert') {
+      if (!state.settings.gsheetUrl) return;
+      try {
+        await fetch(state.settings.gsheetUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain' },
+          body: JSON.stringify({ action, ...bill })
+        });
+      } catch (e) {}
+    }
+
+    async function syncAllToGSheet() {
+      if (!state.settings.gsheetUrl) return showToast('กรุณาใส่ Google Apps Script Web App URL ก่อน');
+      try {
+        for (const b of state.bills) {
+          await pushBillToGSheet(b, 'sync');
+        }
+        document.getElementById('gsheet-status-badge').textContent = 'ส่งข้อมูลแล้ว';
+        showToast(`ส่งคำขอซิงก์ ${state.bills.length} บิลเข้า Google Sheets แล้ว`);
+      } catch (err) {
+        showToast('ไม่สามารถส่งข้อมูลเข้า Google Sheets ได้ในขณะนี้');
+      }
+    }
+
+    function renderAll() {
+      renderDashboard();
+      renderBillsList();
+      renderSellersList();
+      renderSnapshots();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
